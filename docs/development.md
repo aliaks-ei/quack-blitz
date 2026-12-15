@@ -1,0 +1,50 @@
+# Development
+
+Use Node 20.19 or later and npm. Run these commands from the repository root.
+
+```sh
+npm ci
+npm run dev
+npm run build
+npm test
+npm run simulate
+npm run simulate -- 240
+```
+
+The Vite build first type-checks Vue and TypeScript, then emits a standalone `dist/index.html` and copies it to the project root. Edit source files under `src/`. The root HTML is generated.
+
+## Layout
+
+| Location | Responsibility |
+| --- | --- |
+| `src/engine/content.ts` | Campaign, unlocks, gear and save shape |
+| `src/engine/director.ts` | Seeded formations, hazards, enemy movement and boss patterns |
+| `src/engine/mission.ts` | Pure fixed-step combat, scoring, pickups and checkpoints |
+| `src/engine/profile.ts` | Local progress, validation and achievements |
+| `src/graphics/` | Reusable procedural art, cached backgrounds and battle rendering |
+| `src/runtime.ts` | Frame loop, keyboard and pointer input, visibility and resize |
+| `src/ui/` and `src/App.vue` | Vue controls, panels, HUD and session lifecycle |
+| `src/audio.js` | Web Audio synthesis, beat timing and effect rate limits |
+
+The simulation advances in 1/60-second steps. The renderer uses requestAnimationFrame, caps catch-up after stalls, and leaves moving entities outside Vue reactivity. The HUD refreshes separately. Cached backgrounds and sprites limit repeated drawing. The modern canvas has a 4.7-megapixel budget and pixel mode uses the logical game grid. Effects, loot and sound bursts are bounded.
+
+## Browser checks
+
+After a build, run `sh tests/browser-docker.sh` with Docker and the Playwright image pinned in the script. Alternatively use `npm run test:browser` with matching Playwright browser binaries installed. The Docker suite serves the build on container loopback with networking disabled. It mounts just the build, tests, Playwright library and screenshot folder.
+
+Screenshots go to `.context/`. The suite covers desktop Chromium, Firefox, WebKit and Chromium touch emulation. Later stages are sampled by loading isolated test checkpoints. The separate simulation drives the actual engine with a scripted pilot. It reports game time including retries, completed campaign time, stage coverage and enemy variety. These timings are pacing estimates.
+
+## Continuous integration
+
+Every push to `main` and every pull request runs [CI](../.github/workflows/ci.yml):
+
+1. **Build and test**: type-check, build, check that the committed `index.html` matches the build, unit tests, then the campaign simulation.
+2. **Browser tests**: the full browser suite in the pinned Playwright container. The screenshots are uploaded as a `screenshots` artifact.
+
+`main` accepts changes only through pull requests with both checks green. Dependabot opens weekly update PRs for npm packages and GitHub Actions. It skips `playwright-core`. Bump it together with the container image in `ci.yml` and `tests/browser-docker.sh`.
+
+## README media
+
+Run `npx playwright-core install chromium` and install ffmpeg and ImageMagick. Then run `npm run media` from the repository root. Use macOS to match the fonts in the committed images.
+
+The script builds a temporary copy in `docs/media/raw/build/` and hides the score, wave details and other labels for the screenshots and GIF. It leaves the playable `index.html` alone. GitHub's social preview uses `docs/media/social-preview.png`. Upload it in the repository settings when the artwork changes.
