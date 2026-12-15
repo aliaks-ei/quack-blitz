@@ -24,7 +24,7 @@ Close calls help charge Blitz. Once it's full, press Space, click in the arena o
 | --- | --- |
 | ![A shockwave spreads from the ship as a duck fires a fan of eggs](docs/media/blitz.webp) | ![The ship faces a flock of ducks in pixel art](docs/media/pixel.webp) |
 
-Press P or Esc to pause and M to toggle sound. You can switch to Pixel mode or turn on reduced motion in Settings.
+Press P or Esc to pause and M to toggle sound. In Settings, you can adjust music and effects separately, switch to Pixel mode or turn on reduced motion.
 
 ## Switching devices
 

@@ -222,8 +222,8 @@ svg {
 }
 .panel.settings,
 .panel.saves {
-  /* Three switch rows keep their 44px touch targets at smaller type sizes. */
-  height: calc(17.75rem + 132px);
+  /* Four settings rows keep their 44px touch targets at smaller type sizes. */
+  height: calc(17.75rem + max(180px, 9.12rem));
 }
 .hangar-content {
   display: contents;
@@ -377,6 +377,13 @@ svg {
 }
 .row + .row {
   border-top: 1px solid #5b569451;
+}
+.volume input {
+  width: 58%;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--mint);
+  cursor: pointer;
 }
 .switch i {
   display: flex;
@@ -704,7 +711,7 @@ svg {
     height: 2.6rem;
     width: 3.15rem;
   }
-  .settings .switch {
+  .settings .row {
     grid-column: 2;
   }
   .save-body .options {

@@ -1,5 +1,5 @@
-// A small synthesized arcade soundtrack. Audio starts on the first gesture.
-const { random, floor } = Math
+// Synthesized arcade effects. Audio starts on the first gesture.
+const { random } = Math
 let muted = false,
   audio,
   master,
@@ -12,13 +12,14 @@ function unlock() {
       if (!Context) return
       audio = new Context()
       master = audio.createGain()
-      master.gain.value = 0.42
+      master.gain.value = effectsGain
       master.connect(audio.destination)
       noiseBuffer = audio.createBuffer(1, audio.sampleRate * 0.5, audio.sampleRate)
       const data = noiseBuffer.getChannelData(0)
       for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1
     }
     if (audio.state === 'suspended') audio.resume().catch(() => {})
+    return audio
   } catch {
     audio = null
   }
@@ -92,24 +93,11 @@ function sound(kind) {
       if (v) tone(v, v, 0.23, 0.084, 'square', i * (kind === 'end' ? 0.148 : 0.073))
     })
 }
-function music(run, dt) {
-  run.beatTime -= dt
-  if (run.beatTime > 0) return
-  run.beatTime += run.boss ? 0.124 : 0.144
-  const i = run.beat++ % 64,
-    root = (run.boss ? [98, 116.54, 87.31, 73.42] : [110, 87.31, 130.81, 98])[floor(i / 16)]
-  if (i % 2 === 0) tone(root * (i % 8 === 6 ? 2 : 1), root, 0.23, 0.135, 'triangle')
-  if (i % 4 === 0) tone(135, 41, 0.14, 0.123, 'sine')
-  if (i % 8 === 4) noise(0.05, 0.13, 4200)
-  if (i % 2) noise(0.026, 0.043, 9500)
-  if (i % 16 === 3 || i % 16 === 6 || i % 16 === 10 || i % 16 === 13) {
-    const n = root * [4, 6, 8, 6, 4, 8, 6, 12][floor(i / 8)]
-    tone(n, n, 0.18, 0.019)
-  }
-}
-function setMuted(value) {
+let effectsGain = 0.42
+function setMuted(value, volume) {
+  effectsGain = 0.42 * volume / 100
   muted = value
-  if (master) master.gain.value = muted ? 0 : 0.42
+  if (master) master.gain.value = muted ? 0 : effectsGain
 }
 
-export { setMuted, unlock, sound, music }
+export { setMuted, unlock, sound }

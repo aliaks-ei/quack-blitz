@@ -11,7 +11,7 @@ npm run simulate
 npm run simulate -- 240
 ```
 
-The Vite build first type-checks Vue and TypeScript, then emits a standalone `dist/index.html` and copies it to the project root. Edit source files under `src/`. The root HTML is generated.
+The Vite build first type-checks Vue and TypeScript, then writes the web game to `dist/`. Music loads on demand from `dist/music/`. The build embeds all six tracks in the standalone `index.html` at the project root. Edit source files under `src/`. The root HTML is generated.
 
 ## Layout
 
@@ -24,7 +24,8 @@ The Vite build first type-checks Vue and TypeScript, then emits a standalone `di
 | `src/graphics/` | Reusable procedural art, cached backgrounds and battle rendering |
 | `src/runtime.ts` | Frame loop, keyboard and pointer input, visibility and resize |
 | `src/ui/` and `src/App.vue` | Vue controls, panels, HUD and session lifecycle |
-| `src/audio.js` | Web Audio synthesis, beat timing and effect rate limits |
+| `src/audio.js` | Synthesized Web Audio effects and rate limits |
+| `src/music.ts` | Track selection, decoding, looping and transitions |
 
 The simulation advances in 1/60-second steps. The renderer uses requestAnimationFrame, caps catch-up after stalls, and leaves moving entities outside Vue reactivity. The HUD refreshes separately. Cached backgrounds and sprites limit repeated drawing. The modern canvas has a 4.7-megapixel budget and pixel mode uses the logical game grid. Effects, loot and sound bursts are bounded.
 
