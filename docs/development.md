@@ -47,6 +47,8 @@ Every push to `main` and every pull request runs [CI](../.github/workflows/ci.ym
 
 Cloudflare Workers Builds watches `main` on [GitHub](https://github.com/aliaks-ei/quackvasion). Each push, including a merged pull request, starts a production build. Cloudflare runs `npm run build` and publishes only `dist/` to [quackvasion.win](https://quackvasion.win/). Preview builds are off.
 
+Analytics go to the Quackvasion website in [Umami Cloud](https://cloud.umami.is/analytics/eu/websites) (EU region). `src/main.ts` loads the tracker only on `quackvasion.win`, so dev servers, browser tests and the downloaded `index.html` send nothing.
+
 GitHub Actions runs tests separately. To check a release, open the Quackvasion Worker in Cloudflare and match the build to the commit on `main`. If no build starts, check that the Cloudflare Workers and Pages GitHub App still has access to the repository.
 
 ## README media
