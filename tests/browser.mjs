@@ -1,17 +1,21 @@
 import { checkIdle, checkSave, checkDialogs } from './dialogs.mjs'
 import { checkBackups, checkTabs } from './saves.mjs'
 import { chromium, firefox, webkit } from 'playwright-core'
-import { readFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, readdirSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const html = readFileSync('dist/index.html')
+const tracks = new Map(
+  readdirSync('dist/music').map((file) => ['/music/' + file, readFileSync('dist/music/' + file)])
+)
 const server = createServer((req, res) => {
-  if (/^\/music\/[a-z0-9-]+\.mp3$/.test(req.url)) {
+  const track = tracks.get(req.url)
+  if (track) {
     res.setHeader('content-type', 'audio/mpeg')
-    return res.end(readFileSync('dist' + req.url))
+    return res.end(track)
   }
   res.setHeader('content-type', 'text/html')
   res.end(html)

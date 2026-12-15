@@ -223,7 +223,7 @@ svg {
 .panel.settings,
 .panel.saves {
   /* Four settings rows keep their 44px touch targets at smaller type sizes. */
-  height: calc(17.75rem + 176px);
+  height: calc(17.75rem + max(180px, 9.12rem));
 }
 .hangar-content {
   display: contents;
