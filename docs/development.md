@@ -43,6 +43,12 @@ Every push to `main` and every pull request runs [CI](../.github/workflows/ci.ym
 
 `main` accepts changes only through pull requests with both checks green. Dependabot opens weekly update PRs for npm packages and GitHub Actions. It skips `playwright-core`. Bump it together with the container image in `ci.yml` and `tests/browser-docker.sh`.
 
+## Production
+
+Cloudflare Workers Builds watches `main` on [GitHub](https://github.com/aliaks-ei/quackvasion). Each push, including a merged pull request, starts a production build. Cloudflare runs `npm run build` and publishes only `dist/` to [quackvasion.win](https://quackvasion.win/). Preview builds are off.
+
+GitHub Actions runs tests separately. To check a release, open the Quackvasion Worker in Cloudflare and match the build to the commit on `main`. If no build starts, check that the Cloudflare Workers and Pages GitHub App still has access to the repository.
+
 ## README media
 
 Run `npx playwright-core install chromium` and install ffmpeg and ImageMagick. Then run `npm run media` from the repository root. Use macOS to match the fonts in the committed images.
