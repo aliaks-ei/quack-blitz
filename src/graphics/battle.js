@@ -1,4 +1,4 @@
-import { colors, skins, trails } from '../engine/content'
+import { colors, magnetDuration, skins, trails, weaponSymbols } from '../engine/content'
 import { createArt } from './art'
 
 const symbols = {
@@ -10,12 +10,7 @@ const symbols = {
   Vortex: 'V',
   Lucky: '?',
   Drumstick: '+',
-  Star: '$',
-  Laser: 'L',
-  Plasma: 'P',
-  Homing: 'H',
-  Tesla: 'T',
-  Shotgun: 'B'
+  Star: '$'
 }
 const ink = '#090d30',
   white = '#ffffff',
@@ -25,6 +20,32 @@ const { min, max, sin, cos, PI } = Math
 export function createRenderer(canvas) {
   const g = createArt(canvas)
   const { ctx, stamp, glow, place, box, disc, label, line, vector } = g
+  // Keep the last simulation step separate from collision and save state.
+  let previous = new WeakMap()
+  function remember(item) {
+    let frame = previous.get(item)
+    if (!frame) {
+      frame = { view: {} }
+      previous.set(item, frame)
+    }
+    frame.x = item.x
+    frame.y = item.y
+  }
+  function capture(m) {
+    remember(m.p)
+    m.enemies.forEach(remember)
+    m.shots.forEach(remember)
+    m.drops.forEach(remember)
+    m.eggs.forEach(remember)
+  }
+  function sample(item, fraction) {
+    const frame = previous.get(item)
+    if (!frame || fraction >= 1) return item
+    const view = Object.assign(frame.view, item)
+    view.x = frame.x + (item.x - frame.x) * fraction
+    view.y = frame.y + (item.y - frame.y) * fraction
+    return view
+  }
   function orb(x, y, r, fill, edge, width = 0.6) {
     if (g.modern) disc(x, y, r, r, fill, edge, width)
     else {
@@ -50,10 +71,10 @@ export function createRenderer(canvas) {
     ctx.strokeStyle = c
     ctx.stroke()
   }
-  function backdrop(m, t) {
+  function backdrop(m, t, reduced) {
     const { color, galaxy, foe } = m.level
     const { width: w, height: h } = m
-    g.background(t, false)
+    g.background(reduced ? 0 : t, false)
     const x = galaxy % 2 ? w * 0.84 : w * 0.16,
       y = h * (0.24 + 0.12 * (galaxy % 4))
     const disco = m.boss && foe === 'Disco Duck'
@@ -173,6 +194,7 @@ export function createRenderer(canvas) {
     }
     if (e.hit) glow(x, y, e.w * 1.5, white, e.hit * 7)
   }
+  const gunBadge = [-12, 0, -7, -8, 7, -8, 12, 0, 7, 8, -7, 8]
   function pickup(d) {
     const c = colors[d.type],
       x = d.x,
@@ -183,6 +205,17 @@ export function createRenderer(canvas) {
       orb(x, y, 2.6, gold)
       return
     }
+    const symbol = weaponSymbols[d.type]
+    if (symbol) {
+      place(g.modern ? x : Math.round(x), g.modern ? y : Math.round(y), 1, 0, () => {
+        if (g.modern) vector('M-12 0 L-7 -8 H7 L12 0 7 8 H-7 Z', c, ink, 1)
+        else g.shape(gunBadge, c)
+        box(-8, -2, 1, 4, ink)
+        box(7, -2, 1, 4, ink)
+        label(symbol, 0, -3.5, ink, 1, 'center', null)
+      })
+      return
+    }
     orb(x, y, 9, ink, c, 1.3)
     if (d.type === 'Drumstick') {
       stroke(x - 4, y + 4, x + 2, y - 2, white, 2.4)
@@ -190,8 +223,8 @@ export function createRenderer(canvas) {
       orb(x - 5, y + 5, 1.4, white)
     } else label(symbols[d.type], x, y - 3.5, c)
   }
-  function craft(m, t) {
-    const { p, pilot: a } = m
+  function craft(m, t, p) {
+    const a = m.pilot
     if (m.wing) for (const d of [-22, 22]) g.drawShip(p.x + d, p.y + 5, 0.57, t, p.tilt)
     if (a.shield) {
       orb(p.x, p.y, 17, '#00cbff1c', '#6afaff', 0.9)
@@ -219,10 +252,10 @@ export function createRenderer(canvas) {
     })
     ctx.globalAlpha = 1
   }
-  function battle(m, reduced) {
+  function battle(m, reduced, fraction = 1) {
     const { width: w, height: h, pilot: a } = m,
       t = a.time
-    backdrop(m, t)
+    backdrop(m, t, reduced)
     ctx.save()
     if (m.shake && !reduced) ctx.translate(sin(t * 90) * m.shake * 3, cos(t * 122) * m.shake * 3)
     for (const b of m.beams) {
@@ -232,7 +265,8 @@ export function createRenderer(canvas) {
       if (live) stroke(b.x, 30, x, h, '#fffebe', 2)
       else label('!', b.x, 38, '#ff4767')
     }
-    for (const s of m.shots) {
+    for (const shot of m.shots) {
+      const s = sample(shot, fraction)
       const c = m.blitz ? gold : colors[s.weapon],
         r = s.weapon === 'Plasma' ? 3.2 : 1.28
       if (a.gun <= 6) glow(s.x, s.y, 6, c, 0.47)
@@ -243,29 +277,31 @@ export function createRenderer(canvas) {
         if (g.modern) stroke(s.x, s.y, s.x - (s.vx * len) / -s.vy, s.y + len, white, 0.76)
       }
     }
-    for (const e of m.enemies) enemy(m, e, t)
+    for (const e of m.enemies) enemy(m, sample(e, fraction), t)
     for (const b of m.arcs) {
       const x = (b.a.x + b.b.x) / 2 + 5,
         y = (b.a.y + b.b.y) / 2 - 4
       stroke(b.a.x, b.a.y, x, y, '#b393ff', 2)
       stroke(x, y, b.b.x, b.b.y, '#f8daff', 2)
     }
-    for (const d of m.drops) pickup(d)
+    for (const d of m.drops) pickup(sample(d, fraction))
     if (!reduced)
       for (const p of m.particles) {
         ctx.globalAlpha = min(1, p.life * 6)
         box(p.x, p.y, 1.6, 1.6, p.color)
       }
     ctx.globalAlpha = 1
-    if (m.ring > 0 && !reduced) disc(m.p.x, m.p.y, (0.62 - m.ring) * w, (0.62 - m.ring) * w, null, gold, 1)
-    craft(m, t)
+    const ship = sample(m.p, fraction)
+    if (m.ring > 0 && !reduced) disc(ship.x, ship.y, (0.62 - m.ring) * w, (0.62 - m.ring) * w, null, gold, 1)
+    craft(m, t, ship)
     for (const p of m.points) {
       ctx.globalAlpha = min(1, p.life * 4)
       const pad = p.label.length * 3.1 + 4
       label(p.label, max(pad, min(w - pad, p.x)), max(31, p.y), p.color)
     }
     ctx.restore()
-    for (const b of m.eggs) {
+    for (const egg of m.eggs) {
+      const b = sample(egg, fraction)
       glow(b.x, b.y, 11, '#ff4a42', 0.82)
       if (b.odd)
         place(b.x, b.y, 1, b.angle, () => {
@@ -281,8 +317,13 @@ export function createRenderer(canvas) {
       ctx.globalAlpha = 1
     }
     if (m.freeze) box(0, h - 2, (w * m.freeze) / 5, 2, '#80fcff')
+    if (m.magnet) box(0, h - (m.freeze ? 4 : 2), (w * m.magnet) / magnetDuration, 2, colors.Magnet)
   }
   return {
+    capture,
+    resetMotion() {
+      previous = new WeakMap()
+    },
     resize: g.resize,
     previews: g.previews,
     battle,

@@ -20,6 +20,13 @@ export const skins = ['#ff415c', '#59f6ff', '#ffd056', '#b991ff']
 export const trails = ['#44ebff', '#ff7bee', '#ffc35b', '#8aff9f']
 export const weapons = ['Pulse', 'Laser', 'Plasma', 'Homing', 'Tesla', 'Shotgun'] as const
 export type Weapon = (typeof weapons)[number]
+export const weaponSymbols: Partial<Record<Weapon, string>> = {
+  Laser: 'L',
+  Plasma: 'P',
+  Homing: 'H',
+  Tesla: 'T',
+  Shotgun: 'B'
+}
 export const weaponGuide: Record<Weapon, string> = {
   Pulse: 'Fast, straight shots',
   Laser: 'Beams pierce the flock',
@@ -53,6 +60,8 @@ export const utilities = [
   'Star'
 ] as const
 export type Drop = (typeof utilities)[number] | Weapon
+export const magnetDuration = 12
+
 export const colors: Record<Drop, string> = {
   Triple: '#76ff8e',
   Shield: '#54beff',

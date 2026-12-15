@@ -53,14 +53,17 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     if (!game.value) return menu
     return screen.value === 'play' ? battleTrack(game.value.level.galaxy, game.value.boss) : null
   })
-  // A first tap on Play unlocks audio on pointerdown, before click starts the run.
-  // Defer the menu request so that tap only downloads the gameplay track.
+  // Try autoplay when music first becomes audible. A gesture can resume a blocked context.
+  watch(track, (url) => {
+    if (url && !player.value) unlock()
+  }, { immediate: true })
+  // Skip the menu download if the player launches a run immediately.
   watch([player, track], ([update, url], _, cleanup) => {
     if (!update) return
     if (url !== menu) return update(url, musicVolume.value)
     const timer = window.setTimeout(() => update(url, musicVolume.value), 180)
     cleanup(() => clearTimeout(timer))
-  })
+  }, { immediate: true })
   watch(musicVolume, (level) => player.value?.(track.value, level))
   const notice = ref('')
   const storageOk = ref(true)

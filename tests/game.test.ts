@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { fresh, galaxies, guns, lastWave, levelInfo, specials, weapons } from '../src/engine/content'
 import { idle } from '../src/engine/entities'
 import { Mission } from '../src/engine/mission'
-import { spawn } from '../src/engine/director'
+import { moveEnemy, spawn } from '../src/engine/director'
 import { createProfile, readCareer, load, save } from '../src/engine/profile'
 
 const start = { ship: 0, skin: 0, trail: 0 }
@@ -12,6 +12,40 @@ function step(m: Mission, n: number) {
   const input = idle()
   for (let i = 0; i < n; i++) m.tick(input)
 }
+
+test('Magnet pulls loot while eggs stay on course, even when it picks up Vortex', () => {
+  const m = game()
+  const x = m.p.x + 80
+  const y = m.p.y - 60
+  m.collect('Magnet')
+  m.drop(x, y, 'Vortex')
+  m.eggs.push({ x, y, vx: 0, vy: 60, angle: 0, odd: false, near: false })
+  step(m, 1)
+  assert.ok(m.drops[0].x < x)
+  assert.equal(m.eggs[0].x, x)
+  assert.ok(m.eggs[0].y > y)
+  step(m, 30)
+  assert.ok(m.magnet && m.vortex)
+  assert.equal(m.eggs.length, 0)
+})
+
+test('Magnet expires after 12 seconds without a hit or a refresh from extra pickups', () => {
+  const m = game()
+  m.nextSpawn = 30
+  m.collect('Magnet')
+  step(m, 6 * 60)
+  const score = m.pilot.score
+  m.collect('Magnet')
+  assert.equal(m.pilot.score, score + 500)
+  step(m, 6 * 60 - 1)
+  assert.ok(m.magnet > 0)
+  step(m, 1)
+  assert.equal(m.magnet, 0)
+  const x = m.p.x + 80
+  m.drop(x, m.p.y, 'Star')
+  step(m, 1)
+  assert.equal(m.drops[0].x, x)
+})
 
 test('persistent stacks, cap, shield and damage', () => {
   const m = game()
@@ -89,6 +123,84 @@ test('five bonus rounds and ten boss encounters across 120 waves', () => {
   assert.ok(m.enemies.some((e) => e.kind === 'Rock'))
   assert.equal(m.shots.length, 0)
 })
+test('ship speed is independent of direction and input, and stops at the pointer', () => {
+  const travel = (input: ReturnType<typeof idle>) => {
+    const m = game()
+    const { x, y } = m.p
+    for (let i = 0; i < 10; i++) m.tick(input)
+    return Math.hypot(m.p.x - x, m.p.y - y)
+  }
+  const speed = travel({ ...idle(), dx: 1 })
+  assert.ok(Math.abs(travel({ ...idle(), dx: 1, dy: -1 }) - speed) < 1e-8)
+  assert.equal(travel({ ...idle(), target: { x: 400, y: 250 } }), speed)
+  assert.equal(travel({ ...idle(), target: { x: 243, y: 250 } }), 3)
+})
+
+test('egg and loot travel scale with the arena, Freeze slows only hazards', () => {
+  const m = game()
+  m.nextSpawn = 30
+  const egg = { x: 240, y: 0, vx: 0, vy: 60, angle: 0, odd: false, near: false }
+  m.eggs.push(egg)
+  m.drop(240, 0, 'Star')
+  step(m, 60)
+  m.resize(240, 520)
+  m.collect('Freeze')
+  step(m, 60)
+  assert.ok(Math.abs(egg.y / m.height - 0.2 * 1.28) < 1e-8)
+  assert.ok(Math.abs(m.drops[0].y / m.height - 0.64) < 1e-8)
+})
+
+test('Magnet pulls near and distant loot at the same bounded speed', () => {
+  const m = game()
+  m.collect('Magnet')
+  for (const x of [40, 160]) m.drop(x, m.p.y, 'Star')
+  step(m, 5)
+  assert.deepEqual(m.drops.map(d => d.x), [75, 195])
+})
+
+test('boss phase changes, hatchlings and Vortex release keep continuous paths', () => {
+  const m = game(12)
+  const boss = spawn(m, 'Boss', 0)
+  for (let i = 0; i < 600; i++) moveEnemy(m, boss, 1 / 60)
+  const x = boss.x
+  m.phase = 2
+  moveEnemy(m, boss, 1 / 60)
+  assert.ok(Math.abs(boss.x - x) < 2)
+
+  const flock = game()
+  const mother = spawn(flock, 'Mother', 0.4)
+  mother.age = 2
+  moveEnemy(flock, mother, 1 / 60)
+  flock.shots.push({ x: mother.x, y: mother.y, vx: 0, vy: 0, weapon: 'Pulse', hit: [], damage: 10, life: 1 })
+  step(flock, 1)
+  const chick = flock.enemies[0]
+  assert.equal(chick.kind, 'Chick')
+  const hatch = { ...chick }
+  step(flock, 1)
+  assert.ok(Math.hypot(chick.x - hatch.x, chick.y - hatch.y) <= 4.001)
+  chick.x = flock.p.x
+  chick.y = flock.p.y - 100
+  flock.collect('Vortex')
+  step(flock, 1)
+  assert.equal(chick.y, flock.p.y - 95)
+  flock.vortex = 0
+  step(flock, 1)
+  assert.ok(Math.abs(chick.y - (flock.p.y - 95)) <= 4.001)
+})
+
+test('15× Homing clears King Quack without leaving invalid shots before wave 13', () => {
+  const m = game(12)
+  m.pilot.gun = 15
+  m.pilot.weapon = 'Homing'
+  m.p.immune = 60
+  for (let i = 0; i < 60 * 60 && !m.clearing; i++) m.tick(idle())
+  assert.ok(m.clearing)
+  assert.equal(m.shots.length, 0)
+  step(m, 260)
+  assert.equal(m.checkpoint.wave, 13)
+  assert.equal(m.state, 'flying')
+})
+
 test('each boss changes phase, has a reward and the last one ends the campaign', () => {
   for (let w = 12; w <= 120; w += 12) {
     const m = game(w)

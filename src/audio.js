@@ -1,4 +1,4 @@
-// Synthesized arcade effects. Audio starts on the first gesture.
+// Synthesized arcade effects share the soundtrack's audio context.
 const { random } = Math
 let muted = false,
   audio,

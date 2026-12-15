@@ -648,6 +648,25 @@ ddd....dddvbwr
       c: ['#64cdff', '#c6bdff', '#ffd0f8', '#939fff', '#ffad54'][i % 5]
     }))
   }
+  function distantComet(time) {
+    const pass = floor((time + 9) / 14)
+    const progress = ((time + 9) % 14) / 2.8
+    if (progress >= 1) return
+    const direction = pass % 2 ? -1 : 1
+    const travel = min(W * 0.34, 128)
+    const center = W * (0.28 + 0.44 * ((pass * 0.618) % 1))
+    const x = center + direction * travel * (progress - 0.5)
+    const y = H * (0.13 + 0.27 * ((pass * 0.37) % 1)) + travel * progress * 0.32
+    const fade = sin(PI * progress) ** 2
+    for (let i = 0; i < 22; i++) {
+      pen.globalAlpha = fade * 0.32 * (1 - i / 22) ** 2
+      box(x - direction * i, y - i * 0.32, 1, 1, '#93caff')
+    }
+    pen.globalAlpha = fade * 0.56
+    glow(x, y, 4, '#85caff', 0.5)
+    box(x, y, 1, 1, '#e1f4ff')
+    pen.globalAlpha = 1
+  }
   function background(time, home) {
     if (modern) return hdBackground(time, home)
     pen.drawImage(home ? homeSky : spaceSky, 0, 0)
@@ -662,7 +681,7 @@ ddd....dddvbwr
       } else box(x, y, 1, 1, c)
     }
     pen.globalAlpha = 1
-    if (!home) return
+    if (!home) return distantComet(time)
     for (let i = 0; i < 4; i++) {
       const f = (time * 0.16 + i * 0.265) % 1
       if (f > 0.32) continue
@@ -1156,13 +1175,20 @@ ddd....dddvbwr
   }
   function hdBackground(t, home) {
     pen.drawImage(home ? homeSky : spaceSky, 0, 0, W, H)
-    if (!home) return
     for (const a of stars) {
-      if (!a.r || a.y > H * 0.8) continue
-      pen.globalAlpha = 0.55 + 0.4 * sin(t * 1.65 + a.t)
-      lightStar(a.x, a.y, a.r * 1.35)
+      if (!a.r || (home && a.y > H * 0.8)) continue
+      if (home) {
+        pen.globalAlpha = 0.55 + 0.4 * sin(t * 1.65 + a.t)
+        lightStar(a.x, a.y, a.r * 1.35)
+      } else {
+        const pulse = (0.5 + 0.5 * sin(t * (0.9 + a.s) + a.t)) ** 3
+        pen.globalAlpha = 0.12 + 0.45 * pulse
+        glow(a.x, a.y, 2 + a.r + pulse, a.c, 0.44)
+        disc(a.x, a.y, 0.55, 0.55, '#d6eaff')
+      }
     }
     pen.globalAlpha = 1
+    if (!home) distantComet(t)
   }
   function hdCrown(e, time) {
     place(e.x, e.y - 42, 1, sin(time * 3) * 0.08, () => {

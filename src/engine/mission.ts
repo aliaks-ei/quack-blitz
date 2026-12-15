@@ -4,6 +4,7 @@ import {
   colors,
   guns,
   lastWave,
+  magnetDuration,
   tips,
   weapons,
   type Checkpoint,
@@ -12,6 +13,7 @@ import {
   type Level
 } from './content'
 import {
+  approach,
   compact,
   distance,
   type Point,
@@ -136,6 +138,11 @@ export class Mission {
       a.x = map(a.x)
       a.y *= h / this.height
     }
+    for (const egg of this.eggs) {
+      egg.vx *= f
+      egg.vy *= h / this.height
+    }
+    for (const drop of this.drops) drop.vy *= h / this.height
     for (const e of this.enemies) {
       e.target = map(e.target)
       e.spawnX = map(e.spawnX)
@@ -265,7 +272,10 @@ export class Mission {
         a.shield = true
         break
       case 'Magnet':
-        this.magnet = 12
+        if (this.magnet) {
+          a.score += 500
+          msg = '+500'
+        } else this.magnet = magnetDuration
         break
       case 'Freeze':
         this.freeze = 5
@@ -321,6 +331,7 @@ export class Mission {
       for (const lane of [-0.08, 0.08]) {
         const child = spawn(this, 'Chick', clamp(e.lane + lane, -0.42, 0.42), e.row, 2)
         child.age = 1
+        child.rejoining = true
         child.x = e.x + lane * 120
         child.y = e.y
       }
@@ -374,7 +385,7 @@ export class Mission {
       x = clamp(dir.x, this.width / 2 - edge, this.width / 2 + edge) - p.x
       y = clamp(dir.y, this.top, this.bottom) - p.y
     }
-    const ratio = dir ? min(1, (speed * 1.35) / max(0.001, hypot(x, y))) : speed / max(1, hypot(x, y))
+    const ratio = dir ? min(1, speed / max(0.001, hypot(x, y))) : speed / max(1, hypot(x, y))
     p.x = clamp(p.x + x * ratio, this.width / 2 - edge, this.width / 2 + edge)
     p.y = clamp(p.y + y * ratio, this.top, this.bottom)
     p.tilt += (((x * ratio) / speed) * 0.21 - p.tilt) * dt * 13
@@ -491,18 +502,20 @@ export class Mission {
     const world = dt * (this.freeze ? 0.28 : 1)
     if (!this.clearing) {
       direct(this, world)
-      for (const e of this.enemies) moveEnemy(this, e, world)
-      compact(this.shots, (b) => this.moveShot(b, dt))
-      if (this.vortex) {
-        for (const e of this.enemies) {
-          if (e.kind === 'Boss' || e.y < 28 || this.level.stage === 'Asteroids') continue
-          if (distance(e, this.p) < 150 ** 2) {
-            e.x += (this.p.x - e.x) * (1 - this.vortex / 1.7)
-            e.y += (this.p.y - e.y) * (1 - this.vortex / 1.7)
-            this.hit(e, dt * 14)
-          }
-        }
+      for (const e of this.enemies) {
+        if (
+          this.vortex &&
+          e.kind !== 'Boss' &&
+          e.y >= 28 &&
+          this.level.stage !== 'Asteroids' &&
+          distance(e, this.p) < 150 ** 2
+        ) {
+          approach(e, this.p.x, this.p.y, 300 * dt)
+          e.rejoining = true
+          this.hit(e, dt * 14)
+        } else moveEnemy(this, e, world)
       }
+      compact(this.shots, (b) => this.moveShot(b, dt))
       compact(this.enemies, (e) => {
         if (e.hp <= 0) return false
         if (abs(e.x - this.p.x) < e.w + 5 && abs(e.y - this.p.y) < e.h + 5) this.damage()
@@ -514,9 +527,8 @@ export class Mission {
         b.angle += world * 3
         const d = distance(b, this.p)
         if (this.vortex && d < 160 ** 2) {
-          b.x += (this.p.x - b.x) * dt * 9
-          b.y += (this.p.y - b.y) * dt * 9
-          return d > 22 ** 2
+          this.burst(b, colors.Vortex, 4)
+          return false
         }
         if (d < 100) {
           this.damage()
@@ -543,15 +555,13 @@ export class Mission {
       if (!this.boss && this.age >= this.level.duration) this.finish()
     }
     compact(this.drops, (d) => {
-      d.y += d.vy * dt
+      if (this.magnet || this.clearing) {
+        approach(d, this.p.x, this.p.y, max(420, this.height) * dt)
+      } else d.y += d.vy * dt
       const diff = distance(d, this.p)
       if (diff < (a.ship === 2 ? 28 : 20) ** 2) {
         this.collect(d.type)
         return false
-      }
-      if (this.magnet || this.clearing) {
-        d.x += (this.p.x - d.x) * dt * 6
-        d.y += (this.p.y - d.y) * dt * 6
       }
       return d.y < this.height + 10
     })

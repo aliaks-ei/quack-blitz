@@ -1,5 +1,5 @@
 import { clamp, type Kind } from './content'
-import type { Enemy } from './entities'
+import { approach, type Enemy } from './entities'
 import type { Mission } from './mission'
 
 const { sin, cos, PI, min, max, abs } = Math
@@ -29,6 +29,8 @@ export function spawn(m: Mission, kind: Kind, lane: number, row = 0, pattern = 0
     hp,
     max: hp,
     age: 0,
+    orbit: 0,
+    rejoining: false,
     hit: 0,
     w: boss ? 38 : rock ? 11 : kind === 'Chick' ? 8 : 13,
     h: boss ? 31 : rock ? 11 : kind === 'Chick' ? 6 : 10,
@@ -203,21 +205,27 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
     h = m.height
   const { stage, difficulty: d } = m.level
   if (t < 0) return
+  function follow(x: number, y: number) {
+    if (e.rejoining) e.rejoining = !approach(e, x, y, 240 * dt)
+    else {
+      e.x = x
+      e.y = y
+    }
+  }
   if (e.kind === 'Rock') {
-    e.x = c + e.lane * s + sin(t * 3 + e.id) * 7
-    e.y = -12 + t * h * (0.27 + d * 0.14)
+    follow(c + e.lane * s + sin(t * 3 + e.id) * 7, -12 + t * h * (0.27 + d * 0.14))
     if (e.y > h + 22) e.hp = 0
     return
   }
   if (e.kind === 'Boss') {
-    e.x = c + (s * 0.5 - 50) * 0.8 * sin(t * (0.51 + m.phase * 0.07))
+    e.orbit += dt * (0.51 + m.phase * 0.07)
+    e.x = c + (s * 0.5 - 50) * 0.8 * sin(e.orbit)
     e.y = max(94, h * 0.22) + sin(t * 1.65) * 10 - 150 * max(0, 1 - t) ** 3
     return
   }
   if (e.dive >= 0) {
     const f = clamp(((e.dive += dt) - 0.63) / (1.65 - d * 0.4), 0, 1)
-    e.x = e.spawnX + (e.target - e.spawnX) * sin(f * PI * 0.5)
-    e.y = e.spawnY + (h + 28 - e.spawnY) * f * f
+    follow(e.spawnX + (e.target - e.spawnX) * sin(f * PI * 0.5), e.spawnY + (h + 28 - e.spawnY) * f * f)
     if (f >= 1) e.hp = 0
     return
   }
@@ -279,7 +287,6 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
         break
     }
   }
-  e.x = clamp(x, c - s / 2 + 12, c + s / 2 - 12)
-  e.y = max(43, y) - (y + 42) * enter - retreat * 130
+  follow(clamp(x, c - s / 2 + 12, c + s / 2 - 12), max(43, y) - (y + 42) * enter - retreat * 130)
   if (retreat > 2) e.hp = 0
 }
