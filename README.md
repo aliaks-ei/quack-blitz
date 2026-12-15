@@ -12,7 +12,7 @@ Play for free on your phone or computer. Going offline? [Download the game](http
 
 ## How to play
 
-Your ship fires automatically. Dodge the eggs and take out the flock before the next wave arrives. Watch out for the ducks that teleport.
+Your ship fires automatically. Keep dodging as the next flock arrives. Eggs and pickups keep falling between waves. Watch out for the ducks that teleport.
 
 Move with your mouse, the arrow keys or WASD. On a phone, drag anywhere in the arena. You can keep your finger out of the way of the ship.
 

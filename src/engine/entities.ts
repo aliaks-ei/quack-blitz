@@ -1,9 +1,10 @@
-import type { Kind, Drop, Weapon } from './content'
+import type { Kind, Drop, Weapon, Level } from './content'
 export interface Point {
   x: number
   y: number
 }
 export interface Enemy extends Point {
+  level: Level
   id: number
   kind: Kind
   hp: number
@@ -75,8 +76,6 @@ export function compact<T>(items: T[], keep: (item: T) => boolean) {
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
     const retained = keep(item)
-    // A boss kill clears all shots mid-pass. Restoring j would create empty slots.
-    if (items.length === 0) return
     if (retained) items[j++] = item
   }
   items.length = j

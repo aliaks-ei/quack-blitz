@@ -81,7 +81,8 @@ export class Mission {
   ring = 0
   shake = 0
   hurt = 0
-  clearing = 0
+  victoryTime = 0
+  compactBanner = false
   banner = ''
   sub = ''
   bannerTime = 0
@@ -118,6 +119,9 @@ export class Mission {
   get canFire() {
     return !['Asteroids', 'Treasure'].includes(this.level.stage)
   }
+  get canBlitz() {
+    return !this.victoryTime && (this.canFire || this.eggs.length > 0 || this.beams.length > 0)
+  }
   rand() {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
     return this.seed / 4294967296
@@ -152,23 +156,30 @@ export class Mission {
     this.width = w
     this.height = h
   }
-  begin() {
+  private begin(bonus = 0) {
+    const afterBoss = this.boss
     const a = this.pilot
     this.level = levelInfo(a.wave, a.day)
     this.seed = (a.day || 173) * 397 + a.wave * 1733
     if (a.ship === 1 || this.level.local === 1 || this.boss) a.shield = true
     this.checkpoint = { ...a }
-    this.clearing = this.age = this.damageTaken = this.squads = this.attack = 0
+    this.age = this.damageTaken = this.squads = this.attack = 0
     this.phase = 1
-    this.nextSpawn = 0.35
-    this.nextEgg = 1.85
-    this.enemies.length = this.eggs.length = this.beams.length = this.shots.length = this.drops.length = 0
     const { stage, foe, name, local } = this.level
+    const ordinary = stage === 'Flock' && local !== 1
+    if (!bonus) this.nextSpawn = this.boss ? 0 : 0.35
+    else if (afterBoss) this.nextSpawn = 1.8
+    else this.nextSpawn = this.boss ? 1.2 : ordinary ? 0.5 : 0.8
+    this.nextEgg = 1.85 + (bonus ? this.nextSpawn : 0)
     const title = this.boss ? foe : stage === 'Flock' ? (local === 1 ? name : 'Wave ' + a.wave) : stage
-    this.message(title, 2, tips[stage] || (a.wave === 1 ? 'Move to dodge · auto fire' : name))
+    const reward = bonus === 1500 ? 'Perfect! +1,500' : '+500'
+    const hint = tips[stage] || (a.wave === 1 ? 'Move to dodge · auto fire' : name)
+    if (bonus && ordinary) this.message(title, 1.2, reward, true)
+    else this.message(title, 2, bonus ? reward + ' · ' + hint : hint)
     this.onWave()
   }
-  message(title: string, duration: number, sub = '') {
+  message(title: string, duration: number, sub = '', compact = false) {
+    this.compactBanner = compact
     this.banner = title
     this.sub = sub
     this.bannerTime = duration
@@ -199,7 +210,7 @@ export class Mission {
     }
   }
   activate() {
-    if (!this.canFire || this.clearing || this.state !== 'flying' || this.blitz > 0) return
+    if (!this.canBlitz || this.state !== 'flying' || this.blitz > 0) return
     if (this.pilot.charge < 100) {
       if (!this.points.some((p) => p.label === 'Charging')) this.popup(this.p, 'Charging')
       return
@@ -215,7 +226,7 @@ export class Mission {
   }
   damage() {
     const a = this.pilot
-    if (this.p.immune > 0 || this.state !== 'flying' || this.clearing) return
+    if (this.p.immune > 0 || this.state !== 'flying' || this.victoryTime) return
     this.p.immune = 2.35
     this.shake = 0.28
     if (a.shield) {
@@ -327,7 +338,7 @@ export class Mission {
     if (this.combo === 5 && this.age > 2 && !this.bannerTime && a.kills % 15 === 0)
       this.message(a.kills % 2 ? 'Unstoppable!' : 'Duck apocalypse!', 0.8)
     if (this.combo < 5 || e.kind === 'Gold') this.popup(e, '+' + pts, '#ffe381')
-    if (e.kind === 'Mother')
+    if (e.kind === 'Mother' && e.level === this.level)
       for (const lane of [-0.08, 0.08]) {
         const child = spawn(this, 'Chick', clamp(e.lane + lane, -0.42, 0.42), e.row, 2)
         child.age = 1
@@ -335,16 +346,15 @@ export class Mission {
         child.x = e.x + lane * 120
         child.y = e.y
       }
-    if (e.kind === 'Armor' && this.boss) {
+    if (e.kind === 'Armor' && e.level.stage === 'Boss') {
       this.charge(50)
       this.drop(e.x, e.y, 'Shield')
     }
-    if (e.kind === 'Gold') this.drop(e.x, e.y, this.level.stage === 'Golden rush' ? 'Star' : 'Lucky')
+    if (e.kind === 'Gold') this.drop(e.x, e.y, e.level.stage === 'Golden rush' ? 'Star' : 'Lucky')
     else if (!boss && a.kills % 4 === 2) this.drop(e.x, e.y, this.reward())
     if (boss) {
       this.shake = 0.34
       this.slow = 0.9
-      this.finish()
     }
   }
   private hit(e: Enemy, amount: number) {
@@ -352,7 +362,7 @@ export class Mission {
     if (!e.hit && e.kind !== 'Boss') this.fx('hit')
     if (e.kind === 'Boss') {
       const armor =
-        this.level.foe === 'Mecha Duck' && this.enemies.some((a) => a.kind === 'Armor' && a.hp > 0)
+        this.level.foe === 'Mecha Duck' && this.enemies.some((a) => a.level === e.level && a.kind === 'Armor' && a.hp > 0)
       amount *= armor ? 0.65 : 1
       this.charge(amount * 0.48)
     }
@@ -361,18 +371,21 @@ export class Mission {
     if (e.hp <= 0) this.kill(e)
   }
   private finish() {
-    if (this.clearing) return
     const a = this.pilot,
       perfect = this.damageTaken === 0
     if (perfect) a.perfect++
     if (this.boss) a.lives = min(5, a.lives + 1)
     const bonus = perfect ? 1500 : 500
     a.score += bonus
-    this.eggs.length = this.beams.length = this.shots.length = 0
-    this.enemies.length = 0
-    this.clearing = this.boss ? 3.5 : 2.4
-    this.message(perfect ? 'Perfect wave!' : 'Wave clear!', this.clearing - 0.25, '+' + bonus + ' bonus')
     this.fx('clear')
+    if (a.wave === (a.day ? 6 : lastWave)) {
+      this.victoryTime = 3.5
+      this.p.immune = this.victoryTime
+      this.message(perfect ? 'Perfect wave!' : 'Wave clear!', 3.25, '+' + bonus + ' bonus')
+      return
+    }
+    ++a.wave
+    this.begin(bonus)
   }
   private fly(input: Input, dt: number) {
     const p = this.p,
@@ -391,7 +404,7 @@ export class Mission {
     p.tilt += (((x * ratio) / speed) * 0.21 - p.tilt) * dt * 13
     p.immune = max(0, p.immune - dt)
     p.reload -= dt
-    if (p.reload <= 0 && this.canFire && !this.clearing && this.enemies.length) this.fire()
+    if (p.reload <= 0 && this.canFire && !this.victoryTime && this.enemies.length) this.fire()
   }
   private fire() {
     const { gun, weapon, ship } = this.pilot,
@@ -481,6 +494,7 @@ export class Mission {
     if (this.state !== 'flying') return
     const a = this.pilot
     a.time += dt
+    const elapsed = dt
     this.slow = max(0, this.slow - dt)
     if (this.slow > 0) dt *= 0.45
     this.age += dt
@@ -500,62 +514,62 @@ export class Mission {
     if (!this.chain) this.combo = 0
     this.fly(input, dt)
     const world = dt * (this.freeze ? 0.28 : 1)
-    if (!this.clearing) {
-      direct(this, world)
-      for (const e of this.enemies) {
-        if (
-          this.vortex &&
-          e.kind !== 'Boss' &&
-          e.y >= 28 &&
-          this.level.stage !== 'Asteroids' &&
-          distance(e, this.p) < 150 ** 2
-        ) {
-          approach(e, this.p.x, this.p.y, 300 * dt)
-          e.rejoining = true
-          this.hit(e, dt * 14)
-        } else moveEnemy(this, e, world)
-      }
-      compact(this.shots, (b) => this.moveShot(b, dt))
-      compact(this.enemies, (e) => {
-        if (e.hp <= 0) return false
-        if (abs(e.x - this.p.x) < e.w + 5 && abs(e.y - this.p.y) < e.h + 5) this.damage()
-        return true
-      })
-      compact(this.eggs, (b) => {
-        b.x += b.vx * world
-        b.y += b.vy * world
-        b.angle += world * 3
-        const d = distance(b, this.p)
-        if (this.vortex && d < 160 ** 2) {
-          this.burst(b, colors.Vortex, 4)
-          return false
-        }
-        if (d < 100) {
-          this.damage()
-          return false
-        }
-        if (!b.near && b.y > this.p.y + 3 && d < 18 ** 2 && !this.p.immune) {
-          b.near = true
-          a.near++
-          a.score += 125
-          this.charge(5)
-          this.popup(this.p, 'Close!', '#70ffff')
-        }
-        return b.x > -7 && b.x < this.width + 7 && b.y < this.height + 8
-      })
-      compact(this.beams, (b) => {
-        b.age += world
-        if (b.age > 0.9) {
-          b.angle += b.spin * world
-          if (abs(b.x + (this.p.y - 30) * Math.tan(b.angle) - this.p.x) < 9) this.damage()
-        }
-        return b.age < 1.65
-      })
-      if (a.lives <= 0) return
-      if (!this.boss && this.age >= this.level.duration) this.finish()
+    if (!this.victoryTime) direct(this, world, elapsed)
+    for (const e of this.enemies) {
+      if (
+        this.vortex &&
+        e.kind !== 'Boss' &&
+        e.y >= 28 &&
+        e.level.stage !== 'Asteroids' &&
+        distance(e, this.p) < 150 ** 2
+      ) {
+        approach(e, this.p.x, this.p.y, 300 * dt)
+        e.rejoining = true
+        this.hit(e, dt * 14)
+      } else moveEnemy(this, e, world)
     }
+    const chief = this.boss ? this.enemies[0] : undefined
+    compact(this.shots, (b) => this.moveShot(b, dt))
+    compact(this.enemies, (e) => {
+      if (e.hp <= 0) return false
+      if (abs(e.x - this.p.x) < e.w + 5 && abs(e.y - this.p.y) < e.h + 5) this.damage()
+      return true
+    })
+    compact(this.eggs, (b) => {
+      b.x += b.vx * world
+      b.y += b.vy * world
+      b.angle += world * 3
+      const d = distance(b, this.p)
+      if (this.vortex && d < 160 ** 2) {
+        this.burst(b, colors.Vortex, 4)
+        return false
+      }
+      if (d < 100) {
+        this.damage()
+        return false
+      }
+      if (!b.near && b.y > this.p.y + 3 && d < 18 ** 2 && !this.p.immune) {
+        b.near = true
+        a.near++
+        a.score += 125
+        this.charge(5)
+        this.popup(this.p, 'Close!', '#70ffff')
+      }
+      return b.x > -7 && b.x < this.width + 7 && b.y < this.height + 8
+    })
+    compact(this.beams, (b) => {
+      b.age += world
+      if (b.age > 0.9) {
+        b.angle += b.spin * world
+        if (abs(b.x + (this.p.y - 30) * Math.tan(b.angle) - this.p.x) < 9) this.damage()
+      }
+      return b.age < 1.65
+    })
+    if (a.lives <= 0) return
+    const complete = this.boss ? chief?.kind === 'Boss' && chief.hp <= 0 : this.age >= this.level.duration
+    if (!this.victoryTime && complete) this.finish()
     compact(this.drops, (d) => {
-      if (this.magnet || this.clearing) {
+      if (this.magnet || this.victoryTime) {
         approach(d, this.p.x, this.p.y, max(420, this.height) * dt)
       } else d.y += d.vy * dt
       const diff = distance(d, this.p)
@@ -576,13 +590,6 @@ export class Mission {
       return (b.life -= dt) > 0
     })
     compact(this.arcs, (b) => (b.life -= dt) > 0)
-    if (this.clearing && (this.clearing -= dt) <= 0) {
-      if (a.wave === (a.day ? 6 : lastWave)) {
-        this.state = 'won'
-        return
-      }
-      ++a.wave
-      this.begin()
-    }
+    if (this.victoryTime && (this.victoryTime -= dt) <= 0) this.state = 'won'
   }
 }
