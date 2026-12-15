@@ -1,5 +1,6 @@
 import { type Checkpoint, fresh, galaxies, guns, lastWave, ships, skins, trails, weapons } from './content'
 
+// Keep the original storage namespace so existing saves and open tabs stay in sync.
 export function load(key: string) {
   try {
     return localStorage.getItem('quackblitz.' + key)
@@ -153,17 +154,20 @@ export function readCareer(raw: string | null): SaveData {
 
 export const maxBackupBytes = 64 * 1024
 export function encodeBackup({ profile, settings }: SaveData) {
-  return JSON.stringify({ format: 'quack-blitz', version: 1, profile, settings }, null, 2)
+  return JSON.stringify({ format: 'quackvasion', version: 1, profile, settings }, null, 2)
 }
 export function decodeBackup(text: string): SaveData {
   let data: unknown
   try {
     data = JSON.parse(text)
   } catch {
-    throw new Error('Choose a JSON file exported from Quack Blitz.')
+    throw new Error('Choose a JSON file exported from Quackvasion.')
   }
-  if (!exactKeys(data, ['format', 'version', 'profile', 'settings']) || data.format !== 'quack-blitz')
-    throw new Error('Choose a Quack Blitz save file.')
+  if (
+    !exactKeys(data, ['format', 'version', 'profile', 'settings']) ||
+    (data.format !== 'quackvasion' && data.format !== 'quack-blitz')
+  )
+    throw new Error('Choose a Quackvasion save file.')
   if (data.version !== 1) throw new Error('This game cannot read that save version.')
   if (!validProfile(data.profile) || !validSettings(data.settings))
     throw new Error('This save is damaged or incomplete. Try a different file.')

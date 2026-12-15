@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
 function file(buffer) {
-  return { name: 'quack-blitz.json', mimeType: 'application/json', buffer }
+  return { name: 'quackvasion.json', mimeType: 'application/json', buffer }
 }
 
 async function checkFit(page) {
@@ -37,7 +37,7 @@ export async function checkBackups(page, click, btn, career, snap, phone) {
   const downloading = page.waitForEvent('download')
   await click('Export save')
   const download = await downloading
-  assert.match(download.suggestedFilename(), /^quack-blitz-\d{4}-\d{2}-\d{2}\.json$/)
+  assert.match(download.suggestedFilename(), /^quackvasion-\d{4}-\d{2}-\d{2}\.json$/)
   const bytes = await readFile(await download.path())
   const backup = JSON.parse(bytes.toString())
   assert.deepEqual({ ...backup.profile, settings: backup.settings }, original)

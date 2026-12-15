@@ -54,13 +54,13 @@ function cycleFocus(event: KeyboardEvent) {
 }
 </script>
 <template>
-  <main :class="{ pixel: !modern, quiet: reduced }" aria-label="Quack Blitz">
-    <canvas ref="canvas" aria-label="Quack Blitz flight arena"></canvas>
+  <main :class="{ pixel: !modern, quiet: reduced }" aria-label="Quackvasion">
+    <canvas ref="canvas" aria-label="Quackvasion flight arena"></canvas>
     <template v-if="screen === 'home'">
       <div class="best">
         Best <b>{{ String(profile.best).padStart(6, '0') }}</b>
       </div>
-      <h1 class="sr">Quack Blitz</h1>
+      <h1 class="sr">Quackvasion</h1>
       <nav class="menu" aria-label="Main menu">
         <button class="primary" @click="launch(profile.checkpoint ?? undefined)">
           <Icon name="play" />{{ profile.checkpoint ? 'Continue' : 'Play' }}

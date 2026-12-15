@@ -21,7 +21,7 @@ function download() {
     const link = document.createElement('a')
     const url = URL.createObjectURL(blob)
     link.href = url
-    link.download = 'quack-blitz-' + new Date().toISOString().slice(0, 10) + '.json'
+    link.download = 'quackvasion-' + new Date().toISOString().slice(0, 10) + '.json'
     document.body.append(link)
     try {
       link.click()
@@ -42,7 +42,7 @@ async function preview(event: Event) {
   if (!file || busy.value) return
   error.value = message.value = ''
   if (file.size > maxBackupBytes) {
-    error.value = 'File too large. Choose a Quack Blitz save under 64 KB.'
+    error.value = 'File too large. Choose a Quackvasion save under 64 KB.'
     return
   }
   busy.value = true

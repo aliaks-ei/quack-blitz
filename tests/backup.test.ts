@@ -45,9 +45,16 @@ test('full and empty campaigns round trip with their records, settings and fract
   }
 })
 
+test('Quackvasion imports backups from before the rename', () => {
+  const data = fixture()
+  const file = JSON.parse(encodeBackup(data))
+  assert.equal(file.format, 'quackvasion')
+  assert.deepEqual(decodeBackup(JSON.stringify({ ...file, format: 'quack-blitz' })), data)
+})
+
 test('invalid input, foreign formats, future versions and malformed fields are rejected', () => {
   const valid = encodeBackup(fixture())
-  for (const bad of ['', '{', 'null', '[]', '{}', valid.replace('quack-blitz', 'other-game')]) {
+  for (const bad of ['', '{', 'null', '[]', '{}', valid.replace('quackvasion', 'other-game')]) {
     assert.throws(() => decodeBackup(bad))
   }
   const badFields = {
