@@ -1,0 +1,300 @@
+import {
+  ref,
+  reactive,
+  shallowRef,
+  triggerRef,
+  onMounted,
+  onUnmounted,
+  nextTick,
+  toRefs,
+  type Ref
+} from 'vue'
+import { runtime } from '../runtime'
+import { type Mission } from '../engine/mission'
+import { fresh, utcDay, perGalaxy, type Checkpoint } from '../engine/content'
+import { load, save, readCareer, type SaveData, type Profile } from '../engine/profile'
+import { sound, unlock, setMuted } from '../audio'
+
+export type Screen = 'home' | 'play' | 'pause' | 'settings' | 'saves' | 'help' | 'hangar' | 'dead' | 'won'
+
+function progress({ ship, skin, trail, ...career }: Profile) {
+  return JSON.stringify(career)
+}
+
+export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
+  let snapshot = load('career')
+  const { profile, settings } = reactive(readCareer(snapshot))
+  const { modern, audio, soundtrack, reduced } = toRefs(settings)
+  setMuted(!audio.value)
+  const screen = ref<Screen>('home')
+  const previews = ref<string[]>([])
+  const waveFill = ref<HTMLDivElement | null>(null)
+  const game = shallowRef<Mission | null>(null)
+  const notice = ref('')
+  const storageOk = ref(true)
+  const full = ref(false)
+  const fullscreen = !!document.fullscreenEnabled
+  let previous: Screen = 'home'
+  let host: ReturnType<typeof runtime>
+  let baseline: Checkpoint | null = null
+  let opener = ''
+  function apply(data: SaveData) {
+    const resize = modern.value !== data.settings.modern
+    Object.assign(profile, data.profile)
+    Object.assign(settings, data.settings)
+    setMuted(!audio.value)
+    if (resize) host.resize()
+    else host.redraw()
+  }
+  // Storage events may be delayed while a tab is asleep. Check again at the point
+  // of use so an old run can never resume over a different checkpoint.
+  function synchronize() {
+    const latest = load('career')
+    if (latest === snapshot) return false
+    const incoming = readCareer(latest)
+    const changed = progress(incoming.profile) !== progress(readCareer(snapshot).profile)
+    snapshot = latest
+    storageOk.value = true
+    apply(incoming)
+    if (changed && (game.value || screen.value === 'hangar' || screen.value === 'saves')) {
+      home()
+      notice.value = 'Progress changed in another tab. The latest save is loaded.'
+    }
+    return changed
+  }
+  function persist(data: SaveData = { profile, settings }) {
+    const next = JSON.stringify({ ...data.profile, settings: data.settings })
+    storageOk.value = save('career', next)
+    if (storageOk.value) snapshot = next
+    return storageOk.value
+  }
+  function restore(data: SaveData) {
+    if (synchronize() || !persist(data)) return false
+    apply(data)
+    home()
+    notice.value = 'Save imported. Progress and settings restored.'
+    return true
+  }
+  function customize(key: 'ship' | 'skin' | 'trail', index: number) {
+    if (synchronize()) return
+    profile[key] = index
+    persist()
+  }
+  function remember(m: Mission, won = false) {
+    if (synchronize()) return false
+    const a = m.pilot
+    if (baseline) {
+      profile.kills += a.kills - baseline.kills
+      profile.perfect += a.perfect - baseline.perfect
+      profile.near += a.near - baseline.near
+      profile.seconds += a.time - baseline.time
+      if (won || (a.wave !== baseline.wave && baseline.wave % perGalaxy === 0)) profile.bosses++
+    }
+    baseline = { ...a }
+    if (a.day) {
+      if (profile.dailyDate !== a.day) profile.dailyScore = 0
+      profile.dailyDate = a.day
+      profile.dailyScore = Math.max(profile.dailyScore, a.score)
+      if (won) profile.dailyWon = true
+    } else {
+      profile.best = Math.max(profile.best, a.score)
+      profile.highest = Math.max(profile.highest, a.wave - (won ? 0 : 1))
+      profile.unlocked = Math.max(profile.unlocked, m.level.galaxy)
+      profile.checkpoint = won ? null : { ...m.checkpoint }
+    }
+    persist()
+    return true
+  }
+  function show(next: Screen) {
+    host.reset()
+    notice.value = ''
+    screen.value = next
+    if (next === 'play') (document.activeElement as HTMLElement)?.blur()
+    else if (next !== 'home')
+      nextTick(() => document.querySelector<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true }))
+  }
+  function open(which: 'settings' | 'help' | 'hangar') {
+    previous = screen.value
+    opener = { settings: 'Settings', help: 'How to play', hangar: 'Hangar' }[which]
+    sound('click')
+    show(which)
+  }
+  function back() {
+    if (screen.value === 'saves') {
+      show('settings')
+      nextTick(() => document.getElementById('save-data')?.focus({ preventScroll: true }))
+      return
+    }
+    show(previous)
+    nextTick(() =>
+      document.querySelector<HTMLElement>('[aria-label="' + opener + '"]')?.focus({ preventScroll: true })
+    )
+  }
+  function refresh(m: Mission) {
+    game.value = m
+    if (m.pilot.gun === 15) profile.maxGun = true
+    triggerRef(game)
+    if (m.state !== 'flying' && remember(m, m.state === 'won')) show(m.state)
+  }
+  function launch(checkpoint?: Checkpoint, galaxy = 0, daily = false) {
+    if (synchronize()) return
+    unlock()
+    const { ship, skin, trail } = profile
+    const start = checkpoint
+      ? { ...checkpoint, ship, skin, trail }
+      : fresh({ ship, skin, trail }, galaxy * perGalaxy + 1, daily ? utcDay() : 0)
+    if (daily) Object.assign(start, { ship: 0, skin: 0, trail: 0 })
+    baseline = { ...start }
+    host.launch(start)
+    if (!remember(game.value!)) return
+    sound('go')
+    show('play')
+  }
+  function retry() {
+    const c = game.value!.checkpoint
+    if (c.day) launch(undefined, 0, true)
+    else launch({ ...c, lives: Math.max(c.lives, 3) })
+  }
+  function pause() {
+    if (screen.value !== 'play') return
+    if (remember(game.value!)) show('pause')
+  }
+  function home() {
+    game.value = null
+    baseline = null
+    host.home()
+    show('home')
+  }
+  function graphics(hd: boolean) {
+    if (synchronize()) return
+    modern.value = hd
+    persist()
+    host.resize()
+    sound('click')
+  }
+  function toggleAudio() {
+    if (synchronize()) return
+    audio.value = !audio.value
+    setMuted(!audio.value)
+    persist()
+    unlock()
+    sound('click')
+  }
+  function toggleMusic() {
+    if (synchronize()) return
+    soundtrack.value = !soundtrack.value
+    persist()
+  }
+  function toggleMotion() {
+    if (synchronize()) return
+    reduced.value = !reduced.value
+    persist()
+    host.redraw()
+  }
+  async function toggleFull() {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  }
+  const ctrl = new AbortController()
+  onMounted(() => {
+    host = runtime(canvas.value!, {
+      active: () => screen.value === 'play',
+      homeVisible: () => screen.value === 'home',
+      modern: () => modern.value,
+      reduced: () => reduced.value,
+      soundtrack: () => soundtrack.value && audio.value,
+      pause,
+      refresh,
+      waveProgress(fraction) {
+        if (waveFill.value) waveFill.value.style.transform = `scaleX(${fraction})`
+      },
+      wave: remember
+    })
+    previews.value = host.previews
+    const icon = document.querySelector<HTMLLinkElement>('link[rel=icon]')
+    if (icon) icon.href = host.previews[0]
+    const events = { signal: ctrl.signal }
+    window.addEventListener(
+      'storage',
+      (event) => {
+        if (event.key === null || event.key === 'quackblitz.career') synchronize()
+      },
+      events
+    )
+    window.addEventListener('pageshow', synchronize, events)
+    window.addEventListener('focus', synchronize, events)
+    document.addEventListener('fullscreenchange', () => (full.value = !!document.fullscreenElement), events)
+    window.addEventListener(
+      'pagehide',
+      () => {
+        if (screen.value === 'play') remember(game.value!)
+      },
+      events
+    )
+    window.addEventListener('pointerdown', unlock, events)
+    window.addEventListener(
+      'click',
+      (e) => {
+        if (screen.value === 'play' && e.detail > 0) (document.activeElement as HTMLElement)?.blur()
+      },
+      events
+    )
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return
+        unlock()
+        if (e.code === 'KeyM') toggleAudio()
+        if (e.code === 'Escape' || e.code === 'KeyP') {
+          if (screen.value === 'play') pause()
+          else if (screen.value === 'pause') show('play')
+          else if (['settings', 'saves', 'help', 'hangar'].includes(screen.value)) back()
+          else if (screen.value !== 'home') home()
+        }
+        if ((e.code === 'Enter' || e.code === 'Space') && !(e.target instanceof HTMLButtonElement)) {
+          e.preventDefault()
+          if (screen.value === 'home') launch(profile.checkpoint ?? undefined)
+          else if (screen.value === 'play') game.value!.activate()
+          else if (screen.value === 'pause') show('play')
+          else if (screen.value === 'dead') retry()
+          else if (screen.value === 'won') home()
+        }
+      },
+      events
+    )
+  })
+  onUnmounted(() => {
+    ctrl.abort()
+    host.destroy()
+  })
+  return {
+    game,
+    screen,
+    profile,
+    settings,
+    notice,
+    modern,
+    previews,
+    waveFill,
+    audio,
+    soundtrack,
+    reduced,
+    full,
+    fullscreen,
+    storageOk,
+    open,
+    back,
+    pause,
+    show,
+    launch,
+    retry,
+    home,
+    customize,
+    restore,
+    graphics,
+    toggleAudio,
+    toggleMusic,
+    toggleMotion,
+    toggleFull
+  }
+}

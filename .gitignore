@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.context/
+docs/media/raw/
+.DS_Store
+*.log

@@ -1,0 +1,186 @@
+import { createRenderer } from './graphics/battle'
+import { Mission, STEP } from './engine/mission'
+import { idle } from './engine/entities'
+import { music, sound } from './audio'
+
+interface RuntimeOptions {
+  active: () => boolean
+  homeVisible: () => boolean
+  modern: () => boolean
+  reduced: () => boolean
+  soundtrack: () => boolean
+  pause: () => void
+  refresh: (m: Mission) => void
+  waveProgress: (fraction: number) => void
+  wave: (m: Mission) => void
+}
+
+// One canvas and one frame loop. Menus can redraw without advancing the simulation.
+export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
+  const renderer = createRenderer(canvas)
+  const ctrl = new AbortController(),
+    events = { signal: ctrl.signal }
+  const keys = new Set<string>(),
+    input = idle()
+  let drag: { id: number; x: number; y: number } | null = null
+  let width = 0,
+    height = 0,
+    frame = 0,
+    last = 0,
+    carry = 0,
+    clock = 0,
+    uiTime = 0
+  let game: Mission | null = null
+  let resizePending = false
+  function redraw() {
+    if (!frame) frame = requestAnimationFrame(loop)
+  }
+  function reset() {
+    drag = null
+    input.dx = input.dy = carry = 0
+    input.target = null
+    keys.clear()
+    last = 0
+    redraw()
+  }
+  function resize() {
+    const ratio = innerWidth / Math.max(1, innerHeight)
+    height = Math.max(300, Math.round(240 / ratio))
+    width = Math.max(240, Math.round(height * ratio))
+    document.documentElement.style.setProperty('--game-unit', (10 * innerHeight) / height + 'px')
+    renderer.resize(width, height, (innerWidth / width) * (devicePixelRatio || 1), options.modern())
+    if (game && (game.width !== width || game.height !== height)) game.resize(width, height)
+    resizePending = false
+    reset()
+  }
+  function start(m: Mission | null) {
+    game = m
+    if (game) {
+      game.fx = sound
+      game.onWave = () => options.wave(game!)
+      options.refresh(game)
+    }
+    reset()
+  }
+  const pos = (e: PointerEvent) => ({
+    x: (e.clientX / innerWidth) * width,
+    y: (e.clientY / innerHeight) * height
+  })
+  canvas.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!game || !options.active()) return
+      if (drag) {
+        game.activate()
+        return
+      }
+      const pt = pos(e)
+      canvas.setPointerCapture(e.pointerId)
+      if (e.pointerType === 'mouse') {
+        input.target = pt
+        if (game.pilot.charge === 100) game.activate()
+      } else {
+        drag = { id: e.pointerId, x: game.p.x - pt.x, y: game.p.y - pt.y }
+        input.target = { x: game.p.x, y: game.p.y }
+      }
+    },
+    events
+  )
+  canvas.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!options.active()) return
+      const pt = pos(e)
+      if (e.pointerType === 'mouse') input.target = pt
+      else if (drag?.id === e.pointerId) input.target = { x: pt.x + drag.x, y: pt.y + drag.y }
+    },
+    events
+  )
+  canvas.addEventListener(
+    'lostpointercapture',
+    (e) => {
+      if (drag?.id === e.pointerId) {
+        drag = null
+        input.target = null
+      }
+    },
+    events
+  )
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!options.active() || e.metaKey || e.ctrlKey || e.altKey) return
+      if (
+        ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyS', 'KeyD', 'KeyW'].includes(e.code)
+      ) {
+        e.preventDefault()
+        input.target = null
+        keys.add(e.code)
+      }
+    },
+    events
+  )
+  window.addEventListener('keyup', (e) => keys.delete(e.code), events)
+  window.addEventListener(
+    'resize',
+    () => {
+      resizePending = true
+      redraw()
+    },
+    events
+  )
+  window.addEventListener('blur', options.pause, events)
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) options.pause()
+      last = 0
+    },
+    events
+  )
+  function key(a: string, b: string) {
+    return Number(keys.has(a) || keys.has(b))
+  }
+  function loop(now: number) {
+    if (resizePending) resize()
+    frame = 0
+    const elapsed = last ? Math.min((now - last) / 1000, 0.1) : 0
+    last = now
+    if (options.homeVisible() && !options.reduced()) clock += elapsed
+    if (game && options.active()) {
+      input.dx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA')
+      input.dy = key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW')
+      carry += elapsed
+      while (carry >= STEP && game.state === 'flying') {
+        game.tick(input)
+        // A wave checkpoint can end this session if another tab replaced the save.
+        if (!game) return
+        if (options.soundtrack()) music(game, STEP)
+        carry -= STEP
+      }
+      // Include the time between simulation ticks, independent of the slower HUD updates.
+      if (!game.boss) options.waveProgress(Math.min(1, (game.age + carry) / game.level.duration))
+      if (now - uiTime > 75 || game.state !== 'flying') {
+        uiTime = now
+        options.refresh(game)
+      }
+    }
+    if (game) renderer.battle(game, options.reduced())
+    else renderer.home(options.reduced() ? 0 : clock)
+    // An open dialog needs a single frame on entry, resize or a graphics change.
+    if (options.active() || (options.homeVisible() && !options.reduced())) redraw()
+  }
+  resize()
+  return {
+    previews: renderer.previews,
+    launch: (checkpoint: Mission['checkpoint']) => start(new Mission(checkpoint, width, height)),
+    home: () => start(null),
+    reset,
+    resize,
+    redraw,
+    destroy() {
+      ctrl.abort()
+      cancelAnimationFrame(frame)
+    }
+  }
+}
