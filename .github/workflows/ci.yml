@@ -51,4 +51,5 @@ jobs:
         with:
           name: screenshots
           path: .context/
+          include-hidden-files: true
           retention-days: 14
