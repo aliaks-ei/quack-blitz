@@ -2,10 +2,12 @@
 
 The ducks have UFOs. You have a spaceship.
 
-**[Download Quackvasion](https://github.com/aliaks-ei/quack-blitz/raw/refs/heads/main/index.html)** and open `index.html` in your browser. It's free and works offline.
+**[Play Quackvasion at quackvasion.win](https://quackvasion.win/)**
+
+Play for free on your phone or computer. Going offline? [Download the game](https://github.com/aliaks-ei/quackvasion/raw/refs/heads/main/index.html) and open `index.html` in your browser.
 
 <p align="center">
-  <img src="docs/media/gameplay.gif" alt="A spaceship weaves through a flock of ducks in flying saucers" width="640">
+  <a href="https://quackvasion.win/"><img src="docs/media/gameplay.gif" alt="A spaceship weaves through a flock of ducks in flying saucers" width="640"></a>
 </p>
 
 ## How to play
@@ -32,7 +34,7 @@ Press P or Esc to pause and M to toggle sound. You can switch to Pixel mode or t
   <img src="docs/media/phone-flight.webp" alt="The ship dodging eggs in portrait mode" width="210">
 </p>
 
-Your progress stays in the browser you played in. Continue takes you back to the start of the wave. If you're switching devices or clearing your browser data, go to **Settings → Save data → Export save** first.
+Your browser saves your progress locally. The website and the downloaded game can have separate saves. Continue takes you back to the start of the wave. If you're switching devices or clearing your browser data, go to **Settings → Save data → Export save** first.
 
 Choose **Import save** in the other browser and select the file. Check the wave and best score before you choose **Replace save**. This ends any paused run and overwrites your progress and settings in that browser.
 
