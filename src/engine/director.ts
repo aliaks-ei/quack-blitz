@@ -24,6 +24,7 @@ export function spawn(m: Mission, kind: Kind, lane: number, row = 0, pattern = 0
               ? 2
               : 1
   const e: Enemy = {
+    level: m.level,
     id: ++m.serial,
     kind,
     hp,
@@ -45,7 +46,8 @@ export function spawn(m: Mission, kind: Kind, lane: number, row = 0, pattern = 0
     spawnX: 0,
     spawnY: 0
   }
-  m.enemies.push(e)
+  if (boss) m.enemies.unshift(e)
+  else m.enemies.push(e)
   return e
 }
 
@@ -89,7 +91,6 @@ function bossAttack(m: Mission, e: Enemy) {
   const phase = e.hp < e.max * 0.33 ? 3 : e.hp < e.max * 0.67 ? 2 : 1
   if (phase !== m.phase) {
     m.phase = phase
-    m.eggs.length = m.beams.length = 0
     m.pilot.shield = true
     m.p.immune = max(1.7, m.p.immune)
     m.collect('Triple')
@@ -153,18 +154,20 @@ function bossAttack(m: Mission, e: Enemy) {
   if (foe === 'Mecha Duck' && m.span < 300 && beat % 6 === 1) m.drop(m.p.x, m.height * 0.52, 'Wingmen')
 }
 
-export function direct(m: Mission, dt: number) {
+export function direct(m: Mission, dt: number, elapsed = dt) {
   const { stage, duration, difficulty: d } = m.level
   const boss = stage === 'Boss',
     time = m.age
-  m.nextSpawn -= dt
-  m.nextEgg -= dt
-  if (boss && !m.squads) {
+  // The boss defeat slow-motion effect should not extend the next wave's entrance.
+  const entrance = !m.squads && m.slow > 0 ? elapsed : dt
+  m.nextSpawn -= entrance
+  m.nextEgg -= entrance
+  if (boss && !m.squads && m.nextSpawn <= 0) {
     spawn(m, 'Boss', 0)
     m.squads++
     m.fx('duck')
   }
-  if (!boss && time < duration - 1.6 && m.nextSpawn <= 0) {
+  if (!boss && time < duration - 0.5 && m.nextSpawn <= 0) {
     const lane = (m.rand() - 0.5) * 0.87
     if (stage === 'Treasure') {
       m.drop(m.width / 2 + lane * m.span, 26, ++m.squads % 6 === 0 ? m.reward() : 'Star')
@@ -173,14 +176,21 @@ export function direct(m: Mission, dt: number) {
       spawn(m, 'Rock', lane)
       if (++m.squads % 8 === 0) m.drop(m.width / 2 - lane * m.span, 20, 'Star')
       m.nextSpawn = (stage === 'Asteroids' ? 0.63 : 0.45) - d * 0.2
-    } else if (m.enemies.length < 9) {
+    } else if (m.enemies.filter((e) => e.level === m.level).length < 9) {
       squad(m)
       m.nextSpawn = stage === 'Golden rush' ? 2.15 : max(2.25, 4.4 - d * 1.55 - m.pilot.gun * 0.063)
     }
   }
   if (m.nextEgg <= 0 && m.enemies.length) {
-    const e = m.enemies[Math.floor(m.rand() * m.enemies.length)]
-    const chief = m.enemies[0]
+    // Defer a volley while earlier hazards are still crowding the arena.
+    if (m.eggs.length + 3 * m.beams.length >= (boss ? 14 : 6)) {
+      m.nextEgg = 0.2
+      return
+    }
+    const active = m.enemies.filter((e) => e.level === m.level)
+    if (!active.length) return
+    const e = active[Math.floor(m.rand() * active.length)]
+    const chief = active[0]
     if (boss && chief.kind === 'Boss') bossAttack(m, chief)
     else if (
       stage !== 'Golden rush' &&
@@ -203,7 +213,12 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
     c = m.width * 0.5,
     s = m.span,
     h = m.height
-  const { stage, difficulty: d } = m.level
+  const { stage, difficulty: d } = e.level
+  if ((m.victoryTime || e.level !== m.level) && e.kind !== 'Rock' && e.dive < 0) {
+    e.y -= h * 0.65 * dt
+    if (e.y < -36) e.hp = 0
+    return
+  }
   if (t < 0) return
   function follow(x: number, y: number) {
     if (e.rejoining) e.rejoining = !approach(e, x, y, 240 * dt)
@@ -243,7 +258,7 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
     e.cool = 2.2
   }
   if (e.kind === 'Medic' && e.cool <= 0) {
-    const hurt = m.enemies.find((a) => a.hp > 0 && a.hp < a.max && a.kind !== 'Boss')
+    const hurt = m.enemies.find((a) => a.level === m.level && a.hp > 0 && a.hp < a.max && a.kind !== 'Boss')
     if (hurt) {
       hurt.hp++
       m.popup(hurt, '+', '#7dffae')

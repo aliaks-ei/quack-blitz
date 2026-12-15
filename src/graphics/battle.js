@@ -141,7 +141,7 @@ export function createRenderer(canvas) {
     if (kind === 'Boss') boss(m, e, t)
     else if (kind === 'Rock') {
       place(x, y, 1, t * 1.3 + e.id, () => {
-        const meteor = m.level.stage === 'Meteors'
+        const meteor = e.level.stage === 'Meteors'
         if (meteor) glow(0, 0, 21, '#ff6826', 0.72)
         vector(
           'M-12 -3 L-7 -11 4 -12 12 -5 10 6 3 12 -8 9Z',

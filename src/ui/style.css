@@ -841,7 +841,7 @@ footer,
   transform: scaleX(0);
 }
 .announcement {
-  top: 53%;
+  top: 3.15rem;
   width: 100%;
   text-align: center;
   text-transform: uppercase;
@@ -850,6 +850,9 @@ footer,
     0 0 0.5rem #070727;
   color: var(--gold);
   font-size: 1.6rem;
+}
+.announcement.compact {
+  font-size: 1rem;
 }
 .announcement span {
   display: block;

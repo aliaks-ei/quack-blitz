@@ -34,7 +34,7 @@ defineEmits<{ close: [] }>()
   </div>
   <div class="panel-body" :key="tab" role="region" :aria-label="tabs[tab]" tabindex="0">
     <div v-if="!tab" class="lessons">
-      <p><b>Fly and dodge</b>Move with your mouse, arrows, WASD or drag. Your ship fires automatically.</p>
+      <p><b>Fly and dodge</b>Move with your mouse, arrows, WASD or drag. Your ship fires automatically. Eggs and loot keep falling between waves.</p>
       <p><b>Build your spread</b>Catch green 3× tokens. A hit without a shield resets your gun to 1×.</p>
       <p>
         <b>Unleash Blitz</b>Fill the meter with kills and close calls. Press Space or tap Blitz to clear

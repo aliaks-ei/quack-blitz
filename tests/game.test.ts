@@ -193,9 +193,10 @@ test('15× Homing clears King Quack without leaving invalid shots before wave 13
   m.pilot.gun = 15
   m.pilot.weapon = 'Homing'
   m.p.immune = 60
-  for (let i = 0; i < 60 * 60 && !m.clearing; i++) m.tick(idle())
-  assert.ok(m.clearing)
-  assert.equal(m.shots.length, 0)
+  for (let i = 0; i < 60 * 60 && m.boss; i++) m.tick(idle())
+  assert.equal(m.pilot.wave, 13)
+  assert.ok(m.shots.length > 0)
+  assert.ok(m.shots.every((shot) => shot.life > 0 && Number.isFinite(shot.y)))
   step(m, 260)
   assert.equal(m.checkpoint.wave, 13)
   assert.equal(m.state, 'flying')
@@ -245,4 +246,124 @@ test('round trip a checkpoint without adding profile fields or accepting corrupt
   p.checkpoint.wave = 501
   save('career', JSON.stringify(p))
   assert.equal(readCareer(load('career')).profile.checkpoint, null)
+})
+
+function boundary(wave = 1) {
+  const m = game(wave)
+  m.age = m.level.duration - 0.01
+  m.p.immune = 0
+  m.pilot.shield = false
+  m.eggs.push({ x: m.p.x, y: m.p.y - 30, vx: 0, vy: 60, angle: 0, odd: false, near: false })
+  return m
+}
+
+test('late egg costs a life on the new wave and a resume starts clean', () => {
+  const m = boundary()
+  const lives = m.pilot.lives
+  m.drop(40, 20, 'Triple')
+  step(m, 1)
+  assert.equal(m.banner, 'Wave 2')
+  assert.equal(m.pilot.perfect, 1)
+  assert.equal(m.pilot.score, 1500)
+  assert.equal(m.checkpoint.wave, 2)
+  step(m, 22)
+  assert.equal(m.pilot.lives, lives - 1)
+  assert.equal(m.damageTaken, 1)
+  assert.equal(m.drops[0].x, 40)
+  const resume = new Mission(m.checkpoint, 480, 300)
+  assert.equal(resume.pilot.lives, lives)
+  assert.equal(resume.eggs.length + resume.drops.length + resume.enemies.length, 0)
+  m.age = m.level.duration
+  step(m, 1)
+  assert.equal(m.pilot.score, 2000)
+  step(m, 280)
+  assert.equal(m.drops.length, 0)
+  assert.equal(m.pilot.gun, 1)
+})
+
+test('weapons fall through the boundary, Freeze and Vortex still affect old eggs', () => {
+  const m = boundary()
+  m.collect('Freeze')
+  m.drop(m.p.x, m.p.y - 40, 'Laser')
+  step(m, 22)
+  assert.equal(m.pilot.weapon, 'Laser')
+  assert.ok(m.eggs[0].y < m.p.y - 20)
+  m.collect('Vortex')
+  step(m, 1)
+  assert.equal(m.eggs.length, 0)
+})
+
+test('Blitz works against lingering hazards in both non-shooting rounds', () => {
+  for (const w of [2, 5]) {
+    const m = boundary(w)
+    m.beams.push({ x: 30, angle: 0, spin: 0, age: 0.7 })
+    m.pilot.charge = 100
+    step(m, 2)
+    assert.equal(m.canFire, false)
+    assert.ok(m.beams[0].age > 0.73)
+    assert.ok(m.canBlitz)
+    m.activate()
+    assert.equal(m.eggs.length + m.beams.length, 0)
+    assert.equal(m.canBlitz, false)
+    assert.ok(m.blitz > 0)
+  }
+})
+
+test('incoming squads overlap retreating ducks and rocks keep their trajectory', () => {
+  const m = boundary()
+  const duck = spawn(m, 'Duck', 0.4, 3)
+  duck.age = 2
+  step(m, 1)
+  const y = duck.y
+  step(m, 32)
+  assert.ok(m.enemies.includes(duck) && duck.y < y)
+  assert.ok(m.enemies.some((e) => e.level === m.level))
+  step(m, 20)
+  assert.ok(!m.enemies.includes(duck))
+  const rocks = boundary(3)
+  const rock = spawn(rocks, 'Rock', 0.3)
+  rock.age = 1
+  step(rocks, 1)
+  const before = rock.y
+  step(rocks, 60)
+  assert.ok(Math.abs(rock.y - before - 300 * (0.27 + rock.level.difficulty * 0.14)) < 1e-6)
+})
+
+test('crowded arena defers attacks without cancelling hazards', () => {
+  const m = game()
+  const duck = spawn(m, 'Duck', 0.2)
+  duck.age = 2
+  duck.y = 80
+  m.nextEgg = 0
+  for (let i = 0; i < 6; i++)
+    m.eggs.push({ x: 20, y: 10, vx: 0, vy: 60, angle: 0, odd: false, near: false })
+  step(m, 1)
+  assert.equal(m.eggs.length, 6)
+  assert.equal(m.nextEgg, 0.2)
+  m.eggs.pop()
+  step(m, 14)
+  assert.equal(m.eggs.length, 6)
+})
+
+test('boss entry gives warning and the last victory keeps hazards moving safely', () => {
+  const m = boundary(11)
+  step(m, 70)
+  assert.equal(m.boss, true)
+  assert.equal(m.enemies.length, 0)
+  step(m, 5)
+  assert.equal(m.enemies[0].kind, 'Boss')
+  assert.ok(m.nextEgg > 1.7)
+  const final = game(120)
+  step(final, 75)
+  const boss = final.enemies[0]
+  final.shots.push({ x: boss.x, y: boss.y, vx: 0, vy: 0, weapon: 'Pulse', hit: [], damage: 999, life: 1 })
+  final.eggs.push({ x: final.p.x, y: final.p.y - 20, vx: 0, vy: 60, angle: 0, odd: false, near: false })
+  step(final, 1)
+  assert.ok(final.victoryTime)
+  const lives = final.pilot.lives
+  step(final, 60)
+  assert.equal(final.eggs.length, 0)
+  assert.equal(final.pilot.lives, lives)
+  step(final, 210)
+  assert.equal(final.state, 'won')
 })
