@@ -136,7 +136,8 @@ const style = `
     background: radial-gradient(circle at 20% 30%, #3b2a8f, transparent 55%),
       radial-gradient(circle at 85% 80%, #7a2f9e, transparent 50%), #110b35 }
   .logo { background: url(${img('home')}) -350px 0; width: 580px; height: 420px;
-    mask-image: radial-gradient(ellipse 52% 62% at 50% 54%, #000 74%, transparent) }
+    mask-image: linear-gradient(transparent, #000 8%, #000 96%, transparent),
+      linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-composite: intersect }
   .shot { position: absolute; border-radius: 14px; box-shadow: 0 30px 60px #0009, 0 0 0 2px #ffffff22 }
 `
 await page.setContent(`<style>${style}</style>
@@ -145,7 +146,7 @@ await page.setContent(`<style>${style}</style>
   <div style="position:absolute;left:20px;top:0" class="logo"></div>
   <div style="position:absolute;left:60px;top:440px;width:520px">
     <p style="font-size:30px;font-weight:700;line-height:1.3">The ducks have UFOs.<br>You have a spaceship.</p>
-    <p style="font-size:22px;margin-top:18px">Play offline in your browser.</p>
+    <p style="font-size:22px;margin-top:18px">Play free in your browser.</p>
   </div>`)
 await page.screenshot({ path: out + '/social-preview.png' })
 

@@ -211,8 +211,6 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
       wave: remember
     })
     previews.value = host.previews
-    const icon = document.querySelector<HTMLLinkElement>('link[rel=icon]')
-    if (icon) icon.href = host.previews[0]
     const events = { signal: ctrl.signal }
     window.addEventListener(
       'storage',

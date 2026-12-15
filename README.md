@@ -1,14 +1,16 @@
-# Quack Blitz
+# Quackvasion
 
-The ducks have UFOs. You have a spaceship that fires automatically, so you can focus on dodging eggs. That gets a bit tricky once the ducks start teleporting.
+The ducks have UFOs. You have a spaceship.
 
-**[Download Quack Blitz](https://github.com/aliaks-ei/quack-blitz/raw/refs/heads/main/index.html)** and open `index.html` in your browser. That's the whole game. You can play offline.
+**[Download Quackvasion](https://github.com/aliaks-ei/quack-blitz/raw/refs/heads/main/index.html)** and open `index.html` in your browser. It's free and works offline.
 
 <p align="center">
   <img src="docs/media/gameplay.gif" alt="A spaceship weaves through a flock of ducks in flying saucers" width="640">
 </p>
 
 ## How to play
+
+Your ship fires automatically. Dodge the eggs and take out the flock before the next wave arrives. Watch out for the ducks that teleport.
 
 Move with your mouse, the arrow keys or WASD. On a phone, drag anywhere in the arena. You can keep your finger out of the way of the ship.
 
