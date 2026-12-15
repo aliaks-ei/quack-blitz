@@ -9,6 +9,8 @@ export interface Enemy extends Point {
   hp: number
   max: number
   age: number
+  orbit: number
+  rejoining: boolean
   hit: number
   w: number
   h: number
@@ -72,8 +74,25 @@ export function compact<T>(items: T[], keep: (item: T) => boolean) {
   let j = 0
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
-    if (keep(item)) items[j++] = item
+    const retained = keep(item)
+    // A boss kill clears all shots mid-pass. Restoring j would create empty slots.
+    if (items.length === 0) return
+    if (retained) items[j++] = item
   }
   items.length = j
 }
 export const distance = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
+
+// Travel at most one step, stopping exactly at the destination.
+export function approach(p: Point, x: number, y: number, step: number) {
+  const dx = x - p.x, dy = y - p.y
+  const length = Math.hypot(dx, dy)
+  if (length <= step) {
+    p.x = x
+    p.y = y
+    return true
+  }
+  p.x += dx * step / length
+  p.y += dy * step / length
+  return false
+}

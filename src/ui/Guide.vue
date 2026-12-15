@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { colors, weaponGuide, weapons, type Drop } from '../engine/content'
+import { colors, magnetDuration, weaponGuide, weapons, weaponSymbols, type Drop } from '../engine/content'
 const tabs = ['Flying', 'Loot', 'Guns', 'Foes']
 const tab = ref(0)
 const loot: [Drop, string, string][] = [
   ['Triple', '3×', 'Add three shots, up to 15×'],
   ['Shield', 'S', 'Absorb a hit and keep your gun'],
   ['Drumstick', '+', 'Five drumsticks earn a heart'],
-  ['Magnet', 'M', 'Pull in loot for 12 seconds'],
+  ['Magnet', 'M', `Pull in loot for ${magnetDuration}s. Extras give 500 points.`],
   ['Freeze', 'F', 'Slow enemies for 5 seconds'],
   ['Wingmen', 'W', 'Two helpers for 18 seconds'],
-  ['Vortex', 'V', 'Pull in nearby threats'],
+  ['Vortex', 'V', 'Pull in nearby enemies and clear eggs'],
   ['Lucky', '?', 'A surprise power-up']
 ]
 const threats = [
@@ -49,11 +49,13 @@ defineEmits<{ close: [] }>()
       </div>
     </div>
     <div v-else-if="tab === 2" class="lessons">
-      <p>Weapon pickups keep your shot count.</p>
+      <p>Hexagons switch guns and keep your shot count.</p>
       <div v-for="w in weapons" :key="w">
-        <b :style="{ color: colors[w] }"
-          >{{ w === 'Pulse' ? '' : (w === 'Shotgun' ? 'B' : w[0]) + ' · ' }}{{ w }}</b
-        >{{ weaponGuide[w] }}
+        <b class="gun-name" :style="{ color: colors[w] }">
+          <span v-if="weaponSymbols[w]" :style="{ backgroundColor: colors[w] }">{{ weaponSymbols[w] }}</span>
+          {{ w }}
+        </b>
+        {{ weaponGuide[w] }}
       </div>
     </div>
     <div v-else class="lessons">

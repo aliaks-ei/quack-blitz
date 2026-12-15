@@ -615,6 +615,21 @@ svg {
   font-weight: 900;
   min-width: 5.2rem;
 }
+.lessons .gun-name {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  min-width: max(7em, 5.2rem);
+}
+.gun-name span {
+  display: grid;
+  place-items: center;
+  width: 2em;
+  height: 1.33em;
+  background: currentColor;
+  color: #090d30;
+  clip-path: polygon(0 50%, 21% 0, 79% 0, 100% 50%, 79% 100%, 21% 100%);
+}
 .lessons p {
   text-align: left;
   margin: 0 0 0.57rem;

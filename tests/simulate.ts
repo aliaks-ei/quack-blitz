@@ -45,7 +45,7 @@ for (; n < 60 * 60 * 130 && m.state !== 'won'; n++) {
     const boss = m.enemies[0]
     let x =
       boss?.kind === 'Boss'
-        ? w / 2 + (m.span * 0.5 - 50) * 0.8 * Math.sin((boss.age + 0.39) * (0.51 + m.phase * 0.07))
+        ? w / 2 + (m.span * 0.5 - 50) * 0.8 * Math.sin(boss.orbit + 0.39 * (0.51 + m.phase * 0.07))
         : (loot?.x ?? foe?.x ?? p.x)
     if (!p.immune && (danger || m.beams.some((b) => Math.abs(b.x - p.x) < 46))) {
       dodge = n + 34

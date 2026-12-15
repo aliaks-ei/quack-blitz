@@ -26,7 +26,11 @@ const out = process.env.OUTPUT || '.context'
 mkdirSync(out, { recursive: true })
 async function run(browserType, phone) {
   const name = browserType.name() + (phone ? '-touch' : '')
-  const browser = await browserType.launch({ headless: true })
+  const autoplay = browserType === chromium && !phone
+  const browser = await browserType.launch({
+    headless: true,
+    args: autoplay ? ['--autoplay-policy=no-user-gesture-required'] : []
+  })
   const errors = []
   try {
     const context = await browser.newContext({
@@ -208,11 +212,15 @@ async function run(browserType, phone) {
         window.loops = []
         AudioBufferSourceNode.prototype.start = function (...args) {
           start.apply(this, args)
-          if (this.loop) window.loops.push({ duration: this.buffer.duration, offset: args[1] })
+          if (this.loop) {
+            window.musicContext = this.context
+            window.loops.push({ duration: this.buffer.duration, offset: args[1] })
+          }
         }
       })
       await page.goto(pathToFileURL(resolve('index.html')).href)
       await btn('Play').waitFor()
+      if (autoplay) await page.waitForFunction(() => window.musicContext?.currentTime > 0)
       await click('Settings')
       await page.waitForFunction(() => window.loops[0]?.duration > 60)
       await click('Done')

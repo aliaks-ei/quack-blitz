@@ -35,6 +35,7 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
     if (!frame) frame = requestAnimationFrame(loop)
   }
   function reset() {
+    renderer.resetMotion()
     drag = null
     input.dx = input.dy = carry = 0
     input.target = null
@@ -43,14 +44,26 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
     redraw()
   }
   function resize() {
+    const oldWidth = width, oldHeight = height
     const ratio = innerWidth / Math.max(1, innerHeight)
     height = Math.max(300, Math.round(240 / ratio))
     width = Math.max(240, Math.round(height * ratio))
     document.documentElement.style.setProperty('--game-unit', (10 * innerHeight) / height + 'px')
     renderer.resize(width, height, (innerWidth / width) * (devicePixelRatio || 1), options.modern())
-    if (game && (game.width !== width || game.height !== height)) game.resize(width, height)
+    if (game && (game.width !== width || game.height !== height)) {
+      if (input.target) {
+        input.target.x *= width / oldWidth
+        input.target.y *= height / oldHeight
+      }
+      if (drag) {
+        drag.x *= width / oldWidth
+        drag.y *= height / oldHeight
+      }
+      game.resize(width, height)
+      renderer.resetMotion()
+    }
     resizePending = false
-    reset()
+    redraw()
   }
   function start(m: Mission | null) {
     game = m
@@ -150,11 +163,14 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
       input.dx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA')
       input.dy = key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW')
       carry += elapsed
-      while (carry >= STEP && game.state === 'flying') {
+      // Round away timestamp noise at exact tick boundaries.
+      const ticks = Math.floor(carry / STEP + 1e-8)
+      for (let i = 0; i < ticks && game.state === 'flying'; i++) {
+        if (i === ticks - 1) renderer.capture(game)
         game.tick(input)
         // A wave checkpoint can end this session if another tab replaced the save.
         if (!game) return
-        carry -= STEP
+        carry = Math.max(0, carry - STEP)
       }
       // Include the time between simulation ticks, independent of the slower HUD updates.
       if (!game.boss) options.waveProgress(Math.min(1, (game.age + carry) / game.level.duration))
@@ -163,7 +179,7 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
         options.refresh(game)
       }
     }
-    if (game) renderer.battle(game, options.reduced())
+    if (game) renderer.battle(game, options.reduced(), options.active() ? carry / STEP : 1)
     else renderer.home(options.reduced() ? 0 : clock)
     // An open dialog needs a single frame on entry, resize or a graphics change.
     if (options.active() || (options.homeVisible() && !options.reduced())) redraw()
