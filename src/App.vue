@@ -34,7 +34,9 @@ const {
   restore,
   graphics,
   toggleAudio,
-  toggleMusic,
+  setVolume,
+  musicVolume,
+  effectsVolume,
   toggleMotion,
   toggleFull
 } = useGame(canvas)
@@ -42,7 +44,7 @@ const touch = matchMedia('(pointer:coarse)').matches
 
 function cycleFocus(event: KeyboardEvent) {
   const panel = event.currentTarget as HTMLElement
-  const stops = panel.querySelectorAll<HTMLElement>('button:enabled, [tabindex="0"]')
+  const stops = panel.querySelectorAll<HTMLElement>('button:enabled, input:enabled, [tabindex="0"]')
   const first = stops[0],
     last = stops[stops.length - 1]
   if (!first) return
@@ -189,15 +191,16 @@ function cycleFocus(event: KeyboardEvent) {
             <button class="row switch" role="switch" :aria-checked="audio" @click="toggleAudio">
               Sound<i />
             </button>
-            <button
-              class="row switch"
-              role="switch"
-              :aria-checked="soundtrack"
-              :disabled="!audio"
-              @click="toggleMusic"
-            >
-              Music<i />
-            </button>
+            <label class="row volume">
+              Music
+              <input type="range" min="0" max="100" :disabled="!audio"
+                :value="soundtrack ? musicVolume : 0" @input="setVolume('music', $event)" />
+            </label>
+            <label class="row volume">
+              Effects
+              <input type="range" min="0" max="100" :disabled="!audio"
+                :value="effectsVolume" @input="setVolume('effects', $event)" />
+            </label>
             <button class="row switch" role="switch" :aria-checked="reduced" @click="toggleMotion">
               Reduce motion<i />
             </button>

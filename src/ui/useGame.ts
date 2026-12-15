@@ -1,5 +1,7 @@
 import {
   ref,
+  computed,
+  watch,
   reactive,
   shallowRef,
   triggerRef,
@@ -13,7 +15,13 @@ import { runtime } from '../runtime'
 import { type Mission } from '../engine/mission'
 import { fresh, utcDay, perGalaxy, type Checkpoint } from '../engine/content'
 import { load, save, readCareer, type SaveData, type Profile } from '../engine/profile'
-import { sound, unlock, setMuted } from '../audio'
+import { sound, unlock as unlockAudio, setMuted } from '../audio'
+import { menu, battleTrack, createPlayer } from '../music'
+
+function volume(key: string, fallback: number) {
+  const value = Number(load(key) ?? fallback)
+  return Number.isInteger(value) && value >= 0 && value <= 100 ? value : fallback
+}
 
 export type Screen = 'home' | 'play' | 'pause' | 'settings' | 'saves' | 'help' | 'hangar' | 'dead' | 'won'
 
@@ -25,11 +33,35 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   let snapshot = load('career')
   const { profile, settings } = reactive(readCareer(snapshot))
   const { modern, audio, soundtrack, reduced } = toRefs(settings)
-  setMuted(!audio.value)
   const screen = ref<Screen>('home')
   const previews = ref<string[]>([])
   const waveFill = ref<HTMLDivElement | null>(null)
   const game = shallowRef<Mission | null>(null)
+  const musicVolume = ref(volume('musicVolume', 35))
+  const effectsVolume = ref(volume('effectsVolume', 100))
+  const visible = ref(!document.hidden)
+  const player = shallowRef<ReturnType<typeof createPlayer>>()
+  function unlock() {
+    const context = unlockAudio()
+    if (context && !player.value) player.value = createPlayer(context)
+  }
+  watch([audio, effectsVolume], () => setMuted(!audio.value, effectsVolume.value), {
+    immediate: true, flush: 'sync'
+  })
+  const track = computed(() => {
+    if (!visible.value || !audio.value || !soundtrack.value) return null
+    if (!game.value) return menu
+    return screen.value === 'play' ? battleTrack(game.value.level.galaxy, game.value.boss) : null
+  })
+  // A first tap on Play unlocks audio on pointerdown, before click starts the run.
+  // Defer the menu request so that tap only downloads the gameplay track.
+  watch([player, track], ([update, url], _, cleanup) => {
+    if (!update) return
+    if (url !== menu) return update(url, musicVolume.value)
+    const timer = window.setTimeout(() => update(url, musicVolume.value), 180)
+    cleanup(() => clearTimeout(timer))
+  })
+  watch(musicVolume, (level) => player.value?.(track.value, level))
   const notice = ref('')
   const storageOk = ref(true)
   const full = ref(false)
@@ -42,7 +74,6 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     const resize = modern.value !== data.settings.modern
     Object.assign(profile, data.profile)
     Object.assign(settings, data.settings)
-    setMuted(!audio.value)
     if (resize) host.resize()
     else host.redraw()
   }
@@ -175,15 +206,26 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   function toggleAudio() {
     if (synchronize()) return
     audio.value = !audio.value
-    setMuted(!audio.value)
     persist()
     unlock()
     sound('click')
   }
-  function toggleMusic() {
+  function setVolume(kind: 'music' | 'effects', event: Event) {
     if (synchronize()) return
-    soundtrack.value = !soundtrack.value
-    persist()
+    const level = (event.target as HTMLInputElement).valueAsNumber
+    if (kind === 'effects') {
+      effectsVolume.value = level
+      save('effectsVolume', String(level))
+      return
+    }
+    if (level > 0) {
+      musicVolume.value = level
+      save('musicVolume', String(level))
+    }
+    if (soundtrack.value !== (level > 0)) {
+      soundtrack.value = level > 0
+      persist()
+    }
   }
   function toggleMotion() {
     if (synchronize()) return
@@ -202,7 +244,6 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
       homeVisible: () => screen.value === 'home',
       modern: () => modern.value,
       reduced: () => reduced.value,
-      soundtrack: () => soundtrack.value && audio.value,
       pause,
       refresh,
       waveProgress(fraction) {
@@ -219,12 +260,16 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
       },
       events
     )
+    const visibility = () => { visible.value = !document.hidden }
+    document.addEventListener('visibilitychange', visibility, events)
+    window.addEventListener('pageshow', visibility, events)
     window.addEventListener('pageshow', synchronize, events)
     window.addEventListener('focus', synchronize, events)
     document.addEventListener('fullscreenchange', () => (full.value = !!document.fullscreenElement), events)
     window.addEventListener(
       'pagehide',
       () => {
+        visible.value = false
         if (screen.value === 'play') remember(game.value!)
       },
       events
@@ -263,6 +308,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   })
   onUnmounted(() => {
     ctrl.abort()
+    player.value?.(null, 0)
     host.destroy()
   })
   return {
@@ -291,7 +337,9 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     restore,
     graphics,
     toggleAudio,
-    toggleMusic,
+    setVolume,
+    musicVolume,
+    effectsVolume,
     toggleMotion,
     toggleFull
   }

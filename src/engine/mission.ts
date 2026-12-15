@@ -86,8 +86,6 @@ export class Mission {
   slow = 0
   vortex = 0
   seed = 1
-  beat = 0
-  beatTime = 0
   checkpoint: Checkpoint
   fx: (name: string) => void = () => {}
   onWave: () => void = () => {}
@@ -153,7 +151,7 @@ export class Mission {
     this.seed = (a.day || 173) * 397 + a.wave * 1733
     if (a.ship === 1 || this.level.local === 1 || this.boss) a.shield = true
     this.checkpoint = { ...a }
-    this.clearing = this.age = this.damageTaken = this.squads = this.attack = this.beat = this.beatTime = 0
+    this.clearing = this.age = this.damageTaken = this.squads = this.attack = 0
     this.phase = 1
     this.nextSpawn = 0.35
     this.nextEgg = 1.85

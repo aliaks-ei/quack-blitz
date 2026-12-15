@@ -1,14 +1,13 @@
 import { createRenderer } from './graphics/battle'
 import { Mission, STEP } from './engine/mission'
 import { idle } from './engine/entities'
-import { music, sound } from './audio'
+import { sound } from './audio'
 
 interface RuntimeOptions {
   active: () => boolean
   homeVisible: () => boolean
   modern: () => boolean
   reduced: () => boolean
-  soundtrack: () => boolean
   pause: () => void
   refresh: (m: Mission) => void
   waveProgress: (fraction: number) => void
@@ -155,7 +154,6 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
         game.tick(input)
         // A wave checkpoint can end this session if another tab replaced the save.
         if (!game) return
-        if (options.soundtrack()) music(game, STEP)
         carry -= STEP
       }
       // Include the time between simulation ticks, independent of the slower HUD updates.

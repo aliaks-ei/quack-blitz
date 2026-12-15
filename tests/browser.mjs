@@ -9,6 +9,10 @@ import { pathToFileURL } from 'node:url'
 
 const html = readFileSync('dist/index.html')
 const server = createServer((req, res) => {
+  if (/^\/music\/[a-z0-9-]+\.mp3$/.test(req.url)) {
+    res.setHeader('content-type', 'audio/mpeg')
+    return res.end(readFileSync('dist' + req.url))
+  }
   res.setHeader('content-type', 'text/html')
   res.end(html)
 })
@@ -108,7 +112,8 @@ async function run(browserType, phone) {
     await click('Settings')
     await click('Modern')
     await page.getByRole('switch', { name: 'Reduce motion' }).click()
-    await page.getByRole('switch', { name: 'Music' }).click()
+    await page.getByRole('slider', { name: 'Music' }).fill('0')
+    await page.getByRole('slider', { name: 'Effects' }).fill('50')
     await page.getByRole('switch', { name: 'Sound' }).click()
     await click('Done')
     assert.equal(await size(), phone ? 390 : 1280)
@@ -116,6 +121,7 @@ async function run(browserType, phone) {
     assert.deepEqual({ ...before, settings: after.settings }, after)
     assert.equal(after.settings.modern, true)
     assert.equal(after.settings.audio, false)
+    assert.equal(after.settings.soundtrack, false)
     await click('Resume')
     await click('Activate Blitz')
     await wait(900)
@@ -193,10 +199,24 @@ async function run(browserType, phone) {
       await click('Replace save')
       await btn('Pause').waitFor()
       assert.equal((await career()).checkpoint.wave, 1)
-      await page.goto(pathToFileURL(resolve('dist/index.html')).href)
+      await page.addInitScript(() => {
+        const start = AudioBufferSourceNode.prototype.start
+        window.loops = []
+        AudioBufferSourceNode.prototype.start = function (...args) {
+          start.apply(this, args)
+          if (this.loop) window.loops.push({ duration: this.buffer.duration, offset: args[1] })
+        }
+      })
+      await page.goto(pathToFileURL(resolve('index.html')).href)
       await btn('Play').waitFor()
+      await click('Settings')
+      await page.waitForFunction(() => window.loops[0]?.duration > 60)
+      await click('Done')
       await click('Play')
-      await btn('Pause').waitFor()
+      await page.waitForFunction(() => window.loops[1]?.duration > 90)
+      await click('Pause')
+      await click('Resume')
+      await page.waitForFunction(() => window.loops[2]?.offset > 0)
     }
     assert.deepEqual(errors, [])
     console.log(name, browser.version(), 'passed')
