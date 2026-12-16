@@ -4,6 +4,13 @@ export interface Point {
   y: number
 }
 export interface Enemy extends Point {
+  group: number
+  side: number
+  exit: number
+  cargo?: Weapon
+  marked?: boolean
+  hatch?: number
+  links?: number[]
   level: Level
   id: number
   kind: Kind
@@ -37,6 +44,7 @@ export interface Hazard extends Point {
   vy: number
   angle: number
   near: boolean
+  bounce?: boolean
   odd: boolean
 }
 export interface Beam {
@@ -46,6 +54,8 @@ export interface Beam {
   spin: number
 }
 export interface Loot extends Point {
+  recovery?: boolean
+  route?: number
   type: Drop
   vy: number
 }
@@ -84,14 +94,19 @@ export const distance = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.y - b.y) *
 
 // Travel at most one step, stopping exactly at the destination.
 export function approach(p: Point, x: number, y: number, step: number) {
-  const dx = x - p.x, dy = y - p.y
+  const dx = x - p.x,
+    dy = y - p.y
   const length = Math.hypot(dx, dy)
   if (length <= step) {
     p.x = x
     p.y = y
     return true
   }
-  p.x += dx * step / length
-  p.y += dy * step / length
+  p.x += (dx * step) / length
+  p.y += (dy * step) / length
   return false
+}
+
+export function targetable(e: Enemy, height: number) {
+  return e.hp > 0 && e.y >= 27 && e.y < height && !(e.kind === 'Rock' && e.level.stage === 'Asteroids')
 }

@@ -11,10 +11,10 @@ export const galaxies = [
   ['Final Frontier', '#d78aff', 'Cosmic Egg']
 ] as const
 export const ships = [
-  { name: 'Comet', unlock: 0, ability: 'Fires 15% faster' },
-  { name: 'Halo', unlock: 1, ability: 'Fresh shield each wave' },
+  { name: 'Comet', unlock: 0, ability: 'Shorter firing cooldown' },
+  { name: 'Halo', unlock: 1, ability: 'Shield every other wave' },
   { name: 'Wisp', unlock: 3, ability: 'Faster flight and wider pickup range' },
-  { name: 'Volt', unlock: 5, ability: 'Double Blitz charge from kills' }
+  { name: 'Volt', unlock: 5, ability: '50% more Blitz from kills' }
 ]
 export const skins = ['#ff415c', '#59f6ff', '#ffd056', '#b991ff']
 export const trails = ['#44ebff', '#ff7bee', '#ffc35b', '#8aff9f']
@@ -45,6 +45,16 @@ export const enemies = [
   'Gold',
   'Chick',
   'Boss',
+  'Guard',
+  'Sniper',
+  'Miner',
+  'Mine',
+  'Conductor',
+  'Banker',
+  'Decoy',
+  'Relay',
+  'Courier',
+  'Part',
   'Rock'
 ] as const
 export type Kind = (typeof enemies)[number]
@@ -82,11 +92,11 @@ export const colors: Record<Drop, string> = {
 export const specials = ['Asteroids', 'Treasure', 'Tornado', 'Meteors', 'Golden rush'] as const
 export type Stage = (typeof specials)[number] | 'Flock' | 'Boss'
 export const tips: Record<Stage, string> = {
-  Asteroids: 'Engines only · dodge the rocks',
-  Treasure: 'Collect stars and power-ups',
+  Asteroids: 'Dodge the indestructible rocks',
+  Treasure: 'Trace three star paths for a cache',
   Tornado: 'Break the spiral',
   Meteors: 'Blast the falling rocks',
-  'Golden rush': 'Catch the golden ducks',
+  'Golden rush': 'Clear each golden formation',
   Flock: '',
   Boss: ''
 }
@@ -133,6 +143,8 @@ export interface Checkpoint extends Loadout {
   kills: number
   time: number
   near: number
+  recovery: number
+  couriers: number
   day: number
 }
 export function fresh(loadout: Loadout, wave = 1, day = 0): Checkpoint {
@@ -142,6 +154,8 @@ export function fresh(loadout: Loadout, wave = 1, day = 0): Checkpoint {
     trail: loadout.trail,
     wave,
     day,
+    recovery: 0,
+    couriers: 0,
     score: 0,
     gun: 1,
     weapon: 'Pulse',
@@ -157,8 +171,7 @@ export function fresh(loadout: Loadout, wave = 1, day = 0): Checkpoint {
 }
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 export const guns = [1, 3, 6, 9, 12, 15]
-export const clockText = (t: number) =>
-  Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
+export const clockText = (t: number) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
 export function utcDay() {
   return Number(new Date().toISOString().slice(0, 10).replaceAll('-', ''))
 }

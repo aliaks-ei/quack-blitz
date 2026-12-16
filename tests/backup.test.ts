@@ -1,13 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fresh } from '../src/engine/content'
-import {
-  createProfile,
-  decodeBackup,
-  encodeBackup,
-  maxBackupBytes,
-  readCareer
-} from '../src/engine/profile'
+import { createProfile, decodeBackup, encodeBackup, maxBackupBytes, readCareer } from '../src/engine/profile'
 
 function fixture() {
   const profile = createProfile()
@@ -118,4 +112,15 @@ test('loads existing v2 saves and preferences, and replacing a save can lower th
   assert.deepEqual(old.profile, { ...profile, best: 900000 })
   assert.deepEqual(old.settings, { ...settings, soundtrack: false })
   assert.deepEqual(readCareer(JSON.stringify({ ...profile, settings })), { profile, settings })
+})
+
+test('pre-mastery backups gain only default counters', () => {
+  const data = fixture()
+  const file = JSON.parse(encodeBackup(data))
+  delete file.profile.medals
+  delete file.profile.checkpoint.recovery
+  delete file.profile.checkpoint.couriers
+  assert.deepEqual(decodeBackup(JSON.stringify(file)), data)
+  file.profile.checkpoint.couriers = 4
+  assert.throws(() => decodeBackup(JSON.stringify(file)), /damaged/)
 })

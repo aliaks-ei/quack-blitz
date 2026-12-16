@@ -47,8 +47,7 @@ export function createArt(board) {
       for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
         const a = points[i + 1],
           b = points[j + 1]
-        if (a > y != b > y)
-          hits.push(round(points[i] + ((points[j] - points[i]) * (y + 0.5 - a)) / (b - a)))
+        if (a > y != b > y) hits.push(round(points[i] + ((points[j] - points[i]) * (y + 0.5 - a)) / (b - a)))
       }
       hits.sort((a, b) => a - b)
       for (let i = 0; i < hits.length; i += 2) box(hits[i], y, hits[i + 1] - hits[i], 1, c)
@@ -798,9 +797,21 @@ ddd....dddvbwr
     draw()
     pen.restore()
   }
+  function labelWidth(str) {
+    if (!modern)
+      return Array.from(str.toUpperCase()).reduce((w, k) => w + (letters[k] || letters['?']).w + 1, 0)
+    pen.save()
+    pen.font = textFont(1)
+    const width = pen.measureText(str).width
+    pen.restore()
+    return width
+  }
+  function textFont(s) {
+    return '900 ' + 9.55 * s + 'px "Avenir Next", "Arial Black", Arial, sans-serif'
+  }
   function hdText(str, x, y, c, s, align, shadow) {
     pen.save()
-    pen.font = '900 ' + 9.55 * s + 'px "Avenir Next", "Arial Black", Arial, sans-serif'
+    pen.font = textFont(s)
     pen.textAlign = align
     pen.textBaseline = 'alphabetic'
     const baseline = y + 7 * s
@@ -1007,7 +1018,10 @@ ddd....dddvbwr
         'M26 2 V11 Q9 6 10 11 C10 15 27 12 27 24 Q27 40 1 34 V25 Q18 30 17 25 C17 21 0 24 0 11 Q0 -4 26 2Z'
       ],
       I: [10, 'M0 0 H10 V35 H0Z'],
-      O: [31, 'M15.5 0 Q31 0 31 18 Q31 36 15.5 36 Q0 36 0 18 Q0 0 15.5 0Z M15.5 9 Q10 9 10 18 Q10 27 15.5 27 Q21 27 21 18 Q21 9 15.5 9Z'],
+      O: [
+        31,
+        'M15.5 0 Q31 0 31 18 Q31 36 15.5 36 Q0 36 0 18 Q0 0 15.5 0Z M15.5 9 Q10 9 10 18 Q10 27 15.5 27 Q21 27 21 18 Q21 9 15.5 9Z'
+      ],
       N: [30, 'M0 35 V0 H10 L21 18 V0 H30 V35 H20 L9 17 V35Z']
     }
     for (const sign of [1, -1]) {
@@ -1245,6 +1259,7 @@ ddd....dddvbwr
     shape,
     place,
     label,
+    labelWidth,
     drawShip,
     background,
     marquee,

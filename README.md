@@ -12,11 +12,11 @@ Play for free on your phone or computer. Going offline? [Download the game](http
 
 ## How to play
 
-Your ship fires automatically. Keep dodging as the next flock arrives. Eggs and pickups keep falling between waves. Watch out for the ducks that teleport.
+Your ship fires automatically. Flocks overlap and bosses arrive while their escorts are still fighting. Break their side modules to weaken attacks. Eggs and pickups keep falling between waves. Watch out for the ducks that teleport.
 
 Move with your mouse, the arrow keys or WASD. On a phone, drag anywhere in the arena. You can keep your finger out of the way of the ship.
 
-Pick up the green 3× tokens to fire a wider spread. If you get hit without a shield, you're back to a single shot.
+Clear ducks marked with green rings and catch the 3× token to widen your spread. An unshielded hit costs one tier. Break a courier’s escort and down the courier to earn a weapon swap. Let the hexagon pass to keep your gun.
 
 Close calls help charge Blitz. Once it's full, press Space, click in the arena or tap Blitz to clear the eggs and give your guns a boost.
 

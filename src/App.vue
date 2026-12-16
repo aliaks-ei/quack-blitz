@@ -120,7 +120,7 @@ function cycleFocus(event: KeyboardEvent) {
             game.boss ? game.level.foe : game.level.name
           }}</small>
         </div>
-        <div v-if="game.boss && game.enemies[0]?.kind === 'Boss'" class="hp">
+        <div v-if="game.boss && game.enemies[0]?.kind === 'Boss'" class="hp" :style="{opacity: Math.min(1,game.age)}">
           <div :style="{ width: (100 * game.enemies[0].hp) / game.enemies[0].max + '%' }"></div>
         </div>
         <div v-else-if="!game.boss" class="timer">
@@ -137,7 +137,7 @@ function cycleFocus(event: KeyboardEvent) {
         <strong>{{ game.banner }}</strong
         ><span>{{ game.sub }}</span>
       </div>
-      <footer>
+      <footer v-if="!game.defeatTime">
         <button
           v-if="game.canBlitz"
           aria-label="Activate Blitz"
@@ -153,7 +153,7 @@ function cycleFocus(event: KeyboardEvent) {
           >
           <i
             ><i
-              :style="{ width: (game.blitz ? game.blitz / 3.6 : game.pilot.charge / 100) * 100 + '%' }"
+              :style="{ width: (game.blitz ? game.blitz / 3.2 : game.pilot.charge / 100) * 100 + '%' }"
             ></i
           ></i>
         </button>

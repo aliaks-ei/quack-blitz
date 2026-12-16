@@ -64,7 +64,7 @@ test('persistent stacks, cap, shield and damage', () => {
   assert.equal(m.pilot.lives, 3)
   m.p.immune = 0
   m.damage()
-  assert.equal(m.pilot.gun, 1)
+  assert.equal(m.pilot.gun, 12)
   assert.equal(m.pilot.lives, 2)
 })
 test('all weapon swaps preserve stacks and emit their own volleys', () => {
@@ -73,7 +73,10 @@ test('all weapon swaps preserve stacks and emit their own volleys', () => {
     m.collect('Triple')
     m.collect('Triple')
     m.collect(weapon)
-    spawn(m, 'Duck', 0)
+    const duck = spawn(m, 'Duck', 0)
+    step(m, 1)
+    assert.equal(m.shots.length, 0)
+    duck.y = 50
     step(m, 1)
     assert.equal(m.pilot.gun, 6)
     assert.equal(m.shots.length, 6)
@@ -155,7 +158,10 @@ test('Magnet pulls near and distant loot at the same bounded speed', () => {
   m.collect('Magnet')
   for (const x of [40, 160]) m.drop(x, m.p.y, 'Star')
   step(m, 5)
-  assert.deepEqual(m.drops.map(d => d.x), [75, 195])
+  assert.deepEqual(
+    m.drops.map((d) => d.x),
+    [75, 195]
+  )
 })
 
 test('boss phase changes, hatchlings and Vortex release keep continuous paths', () => {
@@ -170,7 +176,9 @@ test('boss phase changes, hatchlings and Vortex release keep continuous paths', 
   const flock = game()
   const mother = spawn(flock, 'Mother', 0.4)
   mother.age = 2
+  mother.cool = 0.025
   moveEnemy(flock, mother, 1 / 60)
+  step(flock, 1)
   flock.shots.push({ x: mother.x, y: mother.y, vx: 0, vy: 0, weapon: 'Pulse', hit: [], damage: 10, life: 1 })
   step(flock, 1)
   const chick = flock.enemies[0]
@@ -314,11 +322,11 @@ test('incoming squads overlap retreating ducks and rocks keep their trajectory',
   const duck = spawn(m, 'Duck', 0.4, 3)
   duck.age = 2
   step(m, 1)
-  const y = duck.y
+  const age = duck.age
   step(m, 32)
-  assert.ok(m.enemies.includes(duck) && duck.y < y)
+  assert.ok(m.enemies.includes(duck) && duck.age > age && duck.exit > 0)
   assert.ok(m.enemies.some((e) => e.level === m.level))
-  step(m, 20)
+  step(m, 185)
   assert.ok(!m.enemies.includes(duck))
   const rocks = boundary(3)
   const rock = spawn(rocks, 'Rock', 0.3)
@@ -335,8 +343,7 @@ test('crowded arena defers attacks without cancelling hazards', () => {
   duck.age = 2
   duck.y = 80
   m.nextEgg = 0
-  for (let i = 0; i < 6; i++)
-    m.eggs.push({ x: 20, y: 10, vx: 0, vy: 60, angle: 0, odd: false, near: false })
+  for (let i = 0; i < 6; i++) m.eggs.push({ x: 20, y: 10, vx: 0, vy: 60, angle: 0, odd: false, near: false })
   step(m, 1)
   assert.equal(m.eggs.length, 6)
   assert.equal(m.nextEgg, 0.2)
@@ -347,10 +354,12 @@ test('crowded arena defers attacks without cancelling hazards', () => {
 
 test('boss entry gives warning and the last victory keeps hazards moving safely', () => {
   const m = boundary(11)
-  step(m, 70)
+  const survivor = spawn(m, 'Armor', 0.4, 1)
+  survivor.age = 2
+  step(m, 25)
   assert.equal(m.boss, true)
-  assert.equal(m.enemies.length, 0)
-  step(m, 5)
+  assert.ok(m.enemies.includes(survivor))
+  assert.equal(m.checkpoint.wave, 12)
   assert.equal(m.enemies[0].kind, 'Boss')
   assert.ok(m.nextEgg > 1.7)
   const final = game(120)
@@ -366,4 +375,141 @@ test('boss entry gives warning and the last victory keeps hazards moving safely'
   assert.equal(final.pilot.lives, lives)
   step(final, 210)
   assert.equal(final.state, 'won')
+})
+
+test('shield hits end perfect play without taking a life or reducing spread', () => {
+  const m = game()
+  m.p.immune = 0
+  m.damage()
+  m.age = m.level.duration
+  step(m, 1)
+  assert.equal(m.pilot.perfect, 0)
+  assert.equal(m.pilot.lives, 3)
+  assert.equal(m.pilot.score, 900)
+})
+
+test('Magnet leaves the weapon choice to the player', () => {
+  const m = game()
+  m.collect('Magnet')
+  m.drop(44, 40, 'Tesla')
+  step(m, 40)
+  assert.equal(m.drops[0].x, 44)
+  assert.equal(m.pilot.weapon, 'Pulse')
+})
+
+test('an interrupted hatch produces no chicks', () => {
+  const m = game(25)
+  m.nextSpawn = 10
+  const mother = spawn(m, 'Mother', 0)
+  mother.age = 1
+  moveEnemy(m, mother, 1 / 60)
+  m.shots.push({ x: mother.x, y: mother.y, vx: 0, vy: 0, weapon: 'Pulse', hit: [], damage: 10, life: 1 })
+  step(m, 120)
+  assert.equal(m.enemies.length, 0)
+})
+
+test('phase changes do not replenish shields or guns and parts can be disabled', () => {
+  const m = game(48)
+  step(m, 100)
+  m.pilot.shield = false
+  const boss = m.enemies[0]
+  boss.hp = boss.max * 0.55
+  const part = m.enemies.find((a) => a.kind === 'Part')!
+  m.shots.push({ x: part.x, y: part.y, vx: 0, vy: 0, weapon: 'Pulse', hit: [], damage: 40, life: 1 })
+  step(m, 1)
+  assert.equal(m.phase, 2)
+  assert.equal(m.pilot.shield, false)
+  assert.equal(m.pilot.gun, 1)
+  assert.ok(!m.enemies.includes(part))
+  assert.equal(m.drops.length, 0)
+})
+
+test('a courier stays protected until both escorts are gone and yields one gun', () => {
+  const m = game(40)
+  m.age = 12
+  m.nextSpawn = 10
+  m.p.immune = 10
+  step(m, 60)
+  const courier = m.enemies.find((e) => e.cargo)!
+  function shoot() {
+    m.shots.push({ x: courier.x, y: courier.y, vx: 0, vy: 0, weapon: 'Pulse', hit: [], damage: 40, life: 1 })
+    step(m, 1)
+  }
+  shoot()
+  assert.equal(courier.hp, courier.max)
+  for (const a of m.enemies) if (a.links?.includes(courier.id)) a.hp = 0
+  shoot()
+  assert.equal(m.drops.filter((d) => d.type === courier.cargo).length, 1)
+  assert.equal(m.pilot.couriers, 1)
+})
+
+test('final hit freezes play through the explosion and three laughs before game over', () => {
+  const m = game()
+  m.pilot.lives = 1
+  m.pilot.shield = false
+  m.pilot.charge = 100
+  m.p.immune = 0
+  m.drop(m.p.x, m.p.y, 'Star')
+  const sounds: string[] = []
+  m.fx = (s) => sounds.push(s)
+  m.damage()
+  m.activate()
+  step(m, 30)
+  assert.ok(m.defeatTime && !m.canFire && !m.canBlitz)
+  assert.deepEqual(sounds, ['hurt'])
+  step(m, 50)
+  assert.equal(m.state, 'flying')
+  assert.deepEqual(sounds, ['hurt', 'duck', 'duck', 'duck'])
+  step(m, 60)
+  assert.equal(m.state, 'dead')
+  assert.equal(sounds.at(-1), 'end')
+  assert.equal(m.pilot.score + m.pilot.time + m.age, 0)
+  assert.equal(m.pilot.charge, 100)
+  assert.equal(m.checkpoint.lives, 3)
+})
+
+test('survivors finish their own flight during Asteroids, Treasure and Meteors', () => {
+  for (const wave of [2, 5, 14]) {
+    const m = boundary(wave)
+    m.p.immune = 20
+    const duck = spawn(m, 'Armor', 0.38, 1)
+    duck.age = 1
+    step(m, 210)
+    assert.ok(m.enemies.includes(duck) && duck.y > 30 && duck.age > 4)
+    assert.ok(m.canFire)
+    assert.ok(m.shots.length)
+    assert.ok(m.drops.length || m.enemies.some((e) => e.kind === 'Rock') || m.squads > 0)
+    step(m, 500)
+    assert.ok(!m.enemies.includes(duck))
+    assert.equal(m.canFire, wave === 14)
+  }
+})
+
+test('offscreen enemies cannot trigger volleys above or below the arena', () => {
+  const m = game()
+  m.nextSpawn = 20
+  const duck = spawn(m, 'Duck', 0)
+  duck.y = m.height + 5
+  step(m, 1)
+  assert.equal(m.shots.length, 0)
+  assert.ok(duck.y < 0)
+  step(m, 1)
+  assert.equal(m.shots.length, 0)
+})
+
+test('Duckmother nests hatch separately and destroying the second cancels its hatch', () => {
+  const m = game(36)
+  step(m, 100)
+  m.nextEgg = 0
+  step(m, 1)
+  const nests = m.enemies.filter((e) => e.kind === 'Part')
+  assert.equal(nests.length, 2)
+  assert.ok(nests[0].hatch! < nests[1].hatch!)
+  step(m, 22)
+  assert.equal(nests[0].hatch, undefined)
+  assert.ok(nests[1].hatch)
+  const serial = m.serial
+  nests[1].hp = 0
+  step(m, 50)
+  assert.equal(m.serial, serial)
 })

@@ -42,7 +42,7 @@ export function createPlayer(context: AudioContext) {
     source.connect(fade).connect(volume)
     const now = context.currentTime
     fade.gain.setValueAtTime(0, now)
-    fade.gain.linearRampToValueAtTime(1, now + 0.25)
+    fade.gain.linearRampToValueAtTime(1, now + 0.8)
     source.start(now, offset)
     playing = { source, fade, start: now - offset }
   }
@@ -55,8 +55,10 @@ export function createPlayer(context: AudioContext) {
     }
     loading?.abort()
     loading = undefined
-    stop(track ? 0.4 : 0.04)
-    if (!track) return
+    if (!track) {
+      stop(0.04)
+      return
+    }
     current = track
     buffer = undefined
     offset = 0
@@ -67,6 +69,8 @@ export function createPlayer(context: AudioContext) {
       if (!response.ok) throw new Error('Music unavailable')
       const decoded = await context.decodeAudioData(await response.arrayBuffer())
       if (request.signal.aborted) return
+      stop(1.6)
+      offset = 0
       buffer = decoded
       play()
     } catch {

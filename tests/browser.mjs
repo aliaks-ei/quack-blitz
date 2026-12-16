@@ -2,7 +2,6 @@ import { checkIdle, checkSave, checkDialogs } from './dialogs.mjs'
 import { checkBackups, checkTabs } from './saves.mjs'
 import { chromium, firefox, webkit } from 'playwright-core'
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs'
-import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -11,17 +10,8 @@ const html = readFileSync('dist/index.html')
 const tracks = new Map(
   readdirSync('dist/music').map((file) => ['/music/' + file, readFileSync('dist/music/' + file)])
 )
-const server = createServer((req, res) => {
-  const track = tracks.get(req.url)
-  if (track) {
-    res.setHeader('content-type', 'audio/mpeg')
-    return res.end(track)
-  }
-  res.setHeader('content-type', 'text/html')
-  res.end(html)
-})
-await new Promise((r) => server.listen(0, '127.0.0.1', r))
-const url = 'http://127.0.0.1:' + server.address().port
+// Serve the built assets in-process so the suite also runs where listening on localhost is blocked.
+const url = 'http://localhost'
 const out = process.env.OUTPUT || '.context'
 mkdirSync(out, { recursive: true })
 async function run(browserType, phone) {
@@ -29,7 +19,10 @@ async function run(browserType, phone) {
   const autoplay = browserType === chromium && !phone
   const browser = await browserType.launch({
     headless: true,
-    args: autoplay ? ['--autoplay-policy=no-user-gesture-required'] : []
+    args: [
+      ...(autoplay ? ['--autoplay-policy=no-user-gesture-required'] : []),
+      ...(browserType === chromium && process.env.SINGLE_PROCESS ? ['--single-process', '--no-zygote'] : [])
+    ]
   })
   const errors = []
   try {
@@ -37,6 +30,10 @@ async function run(browserType, phone) {
       viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 },
       hasTouch: phone,
       deviceScaleFactor: 1
+    })
+    await context.route(url + '/**', (route) => {
+      const track = tracks.get(new URL(route.request().url()).pathname)
+      return route.fulfill({ contentType: track ? 'audio/mpeg' : 'text/html', body: track ?? html })
     })
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
@@ -239,20 +236,13 @@ async function run(browserType, phone) {
     await browser.close()
   }
 }
-try {
-  for (const [type, touch] of [
-    [chromium, true],
-    [chromium, false],
-    [firefox, false],
-    [webkit, false]
-  ]) {
-    if (
-      process.env.TARGETS &&
-      !process.env.TARGETS.split(',').includes(type.name() + (touch ? '-touch' : ''))
-    )
-      continue
-    await run(type, touch)
-  }
-} finally {
-  server.close()
+for (const [type, touch] of [
+  [chromium, true],
+  [chromium, false],
+  [firefox, false],
+  [webkit, false]
+]) {
+  if (process.env.TARGETS && !process.env.TARGETS.split(',').includes(type.name() + (touch ? '-touch' : '')))
+    continue
+  await run(type, touch)
 }
