@@ -42,7 +42,7 @@ export async function checkDialogs(page, click, btn, snap, phone) {
     : [original]) {
     await page.setViewportSize(size)
     for (const [name, tabs] of [
-      ['How to play', ['Flying', 'Loot', 'Guns', 'Foes']],
+      ['How to play', ['Flying', 'Loot', 'Guns', 'Ships', 'Foes']],
       ['Hangar', ['Ships', 'Galaxy', 'Daily', 'Records']]
     ]) {
       await click(name)
@@ -53,6 +53,14 @@ export async function checkDialogs(page, click, btn, snap, phone) {
       for (const tab of tabs.slice(1)) {
         await click(tab)
         assert.deepEqual(await geometry(page), first, name + ' moved on ' + tab + ' at ' + size.width)
+        if (name === 'How to play' && ['Loot', 'Guns', 'Ships'].includes(tab)) {
+          const arrow = btn('Next item')
+          const initial = await arrow.boundingBox()
+          await click('Next item')
+          assert.deepEqual(await arrow.boundingBox(), initial, 'Preview shifted at ' + size.width)
+          assert.equal(await page.locator('.preview select').count(), 0)
+          if (tab === 'Loot' && phone) await snap('loot-' + size.width)
+        }
       }
       if (size.width === 844) await snap('landscape-' + tabs.at(-1))
       if (!phone) {

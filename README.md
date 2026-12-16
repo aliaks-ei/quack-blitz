@@ -4,7 +4,7 @@ The ducks have UFOs. You have a spaceship.
 
 **[Play Quackvasion at quackvasion.win](https://quackvasion.win/)**
 
-Play for free on your phone or computer. Going offline? [Download the game](https://github.com/aliaks-ei/quackvasion/raw/refs/heads/main/index.html) and open `index.html` in your browser.
+Fight through 120 waves and face a different boss at the end of each of the 10 galaxies. Play free on your phone or computer. Going offline? [Download the game](https://github.com/aliaks-ei/quackvasion/raw/refs/heads/main/index.html) and open `index.html` in your browser.
 
 <p align="center">
   <a href="https://quackvasion.win/"><img src="docs/media/gameplay.gif" alt="A spaceship weaves through a flock of ducks in flying saucers" width="640"></a>
@@ -16,13 +16,17 @@ Your ship fires automatically. Flocks overlap and bosses arrive while their esco
 
 Move with your mouse, the arrow keys or WASD. On a phone, drag anywhere in the arena. You can keep your finger out of the way of the ship.
 
-Clear ducks marked with green rings and catch the 3× token to widen your spread. An unshielded hit costs one tier. Break a courier’s escort and down the courier to earn a weapon swap. Let the hexagon pass to keep your gun.
+Clear ducks marked with green rings and catch the Power Up to raise your gun level. An unshielded hit costs one tier. Break a courier’s escort and down the courier to earn a weapon swap. Let the hexagon pass to keep your gun.
+
+Choose one of four ships in the Hangar as you unlock them. Try all five guns, from the bouncing Ricochet to the Laser that fires continuously after a short charge.
+
+Earn a heart every 50,000 points, up to five. Open How to play for short demos of the guns, ships and loot.
 
 Close calls help charge Blitz. Once it's full, press Space, click in the arena or tap Blitz to clear the eggs and give your guns a boost.
 
 | Blitz during a boss fight | Pixel mode |
 | --- | --- |
-| ![A shockwave spreads from the ship as a duck fires a fan of eggs](docs/media/blitz.webp) | ![The ship faces a flock of ducks in pixel art](docs/media/pixel.webp) |
+| ![A golden shockwave spreads from the ship during the King Quack fight](docs/media/blitz.webp) | ![The ship faces a flock of ducks in pixel art](docs/media/pixel.webp) |
 
 Press P or Esc to pause and M to toggle sound. In Settings, you can adjust music and effects separately, switch to Pixel mode or turn on reduced motion.
 

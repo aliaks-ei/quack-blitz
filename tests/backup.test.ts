@@ -22,7 +22,7 @@ function fixture() {
     ...fresh(profile, 62),
     weapon: 'Laser',
     gun: 12,
-    food: 4,
+    magnetUsed: false,
     charge: 59.9,
     time: 1840.56
   }
@@ -75,7 +75,7 @@ test('invalid input, foreign formats, future versions and malformed fields are r
       gun: 17,
       charge: 101,
       day: 20250101,
-      food: 5,
+      magnetUsed: 1,
       lives: 0,
       shield: 0,
       wave: 121,
@@ -117,10 +117,37 @@ test('loads existing v2 saves and preferences, and replacing a save can lower th
 test('pre-mastery backups gain only default counters', () => {
   const data = fixture()
   const file = JSON.parse(encodeBackup(data))
+  file.profile.version = 2
+  delete file.profile.checkpoint.magnetUsed
+  file.profile.checkpoint.food = 4
   delete file.profile.medals
   delete file.profile.checkpoint.recovery
   delete file.profile.checkpoint.couriers
   assert.deepEqual(decodeBackup(JSON.stringify(file)), data)
   file.profile.checkpoint.couriers = 4
   assert.throws(() => decodeBackup(JSON.stringify(file)), /damaged/)
+})
+
+test('v2 imports validate legacy gun and food before migration', () => {
+  for (const [old, current] of [
+    ['Shotgun', 'Pulse'],
+    ['Plasma', 'Tesla']
+  ]) {
+    const file = JSON.parse(encodeBackup(fixture()))
+    file.profile.version = 2
+    const c = file.profile.checkpoint
+    delete c.magnetUsed
+    Object.assign(c, { weapon: old, food: 4, lives: 1 })
+    const next = decodeBackup(JSON.stringify(file)).profile
+    assert.deepEqual(next, readCareer(JSON.stringify({ ...file.profile, settings: file.settings })).profile)
+    assert.equal(next.checkpoint?.weapon, current)
+    assert.equal(next.checkpoint?.lives, 1)
+    assert.equal(next.checkpoint?.magnetUsed, false)
+    assert.ok(!('food' in next.checkpoint!))
+    c.food = 5
+    assert.throws(() => decodeBackup(JSON.stringify(file)))
+    c.food = 1
+    c.weapon = 'Ricochet'
+    assert.throws(() => decodeBackup(JSON.stringify(file)))
+  }
 })

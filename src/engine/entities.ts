@@ -3,7 +3,20 @@ export interface Point {
   x: number
   y: number
 }
-export interface Enemy extends Point {
+export interface Entity {
+  id?: number
+  wave?: number
+  source?: string
+  prev?: Point
+  end?: 'destroyed' | 'collected' | 'escaped' | 'expired' | 'transformed' | 'absorbed'
+}
+export interface Enemy extends Point, Entity {
+  fade?: number
+  exposed?: number
+  hot?: boolean
+  role?: string
+  split?: boolean
+
   group: number
   side: number
   exit: number
@@ -31,7 +44,18 @@ export interface Enemy extends Point {
   spawnX: number
   spawnY: number
 }
-export interface Shot extends Point {
+export interface Shot extends Point, Entity {
+  offset?: number
+  charging?: boolean
+  tier?: number
+  delay?: number
+  bounced?: boolean
+  lock?: number
+  radius?: number
+  beam?: number
+  nextHit?: Map<number, number>
+  contact?: Map<number, number>
+
   vx: number
   vy: number
   weapon: Weapon
@@ -39,7 +63,9 @@ export interface Shot extends Point {
   hit: number[]
   life: number
 }
-export interface Hazard extends Point {
+export interface Hazard extends Point, Entity {
+  kind?: 'egg' | 'bolt' | 'shard' | 'mine'
+
   vx: number
   vy: number
   angle: number
@@ -47,13 +73,22 @@ export interface Hazard extends Point {
   bounce?: boolean
   odd: boolean
 }
-export interface Beam {
+export interface Beam extends Entity {
+  owner?: number
+  radius?: number
+  duration?: number
+  y?: number
+  vx?: number
+
   x: number
   angle: number
   age: number
   spin: number
 }
-export interface Loot extends Point {
+export interface Loot extends Point, Entity {
+  driftX?: number
+  driftY?: number
+
   recovery?: boolean
   route?: number
   type: Drop
@@ -108,5 +143,44 @@ export function approach(p: Point, x: number, y: number, step: number) {
 }
 
 export function targetable(e: Enemy, height: number) {
-  return e.hp > 0 && e.y >= 27 && e.y < height && !(e.kind === 'Rock' && e.level.stage === 'Asteroids')
+  return (
+    e.role !== 'echo' &&
+    !e.fade &&
+    e.age >= 0 &&
+    e.hp > 0 &&
+    e.y >= 27 &&
+    e.y < height &&
+    !(e.kind === 'Rock' && e.level.stage === 'Asteroids')
+  )
 }
+
+export type Cause = 'egg' | 'rock' | 'bolt' | 'mine' | 'beam' | 'body' | 'shard'
+export interface Impact extends Point {
+  tick: number
+  source: number
+  target: number
+  kind: Cause | Weapon | 'wall'
+  dx: number
+  dy: number
+  outcome: 'blocked' | 'damaged' | 'destroyed' | 'absorbed' | 'reflected'
+  damage: number
+  life: number
+}
+// First intersection of a moving point with an expanded moving ellipse.
+export function sweep(from: Point, to: Point, center: Point, rx: number, ry = rx, start = center) {
+  const x = (from.x - start.x) / rx,
+    y = (from.y - start.y) / ry
+  const vx = (to.x - center.x) / rx - x,
+    vy = (to.y - center.y) / ry - y
+  const a = vx * vx + vy * vy,
+    b = x * vx + y * vy,
+    c = x * x + y * y - 1
+  if (c <= 0) return 0
+  if (b >= 0 || a === 0 || b * b < a * c) return Infinity
+  const t = (-b - Math.sqrt(b * b - a * c)) / a
+  return t <= 1 ? t : Infinity
+}
+export const lerp = (a: Point, b: Point, t: number) => ({
+  x: a.x + (b.x - a.x) * t,
+  y: a.y + (b.y - a.y) * t
+})

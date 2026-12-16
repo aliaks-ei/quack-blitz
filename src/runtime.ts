@@ -1,11 +1,13 @@
 import { createRenderer } from './graphics/battle'
+import type { Loadout } from './engine/content'
 import { Mission, STEP } from './engine/mission'
 import { idle } from './engine/entities'
-import { sound } from './audio'
+import { sound, stopEffects, laserHum } from './audio'
 
 interface RuntimeOptions {
   active: () => boolean
   homeVisible: () => boolean
+  loadout: () => Loadout
   modern: () => boolean
   reduced: () => boolean
   pause: () => void
@@ -16,7 +18,7 @@ interface RuntimeOptions {
 
 // One canvas and one frame loop. Menus can redraw without advancing the simulation.
 export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
-  const renderer = createRenderer(canvas)
+  const renderer = createRenderer(canvas, redraw)
   const ctrl = new AbortController(),
     events = { signal: ctrl.signal }
   const keys = new Set<string>(),
@@ -32,9 +34,10 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
   let game: Mission | null = null
   let resizePending = false
   function redraw() {
-    if (!frame) frame = requestAnimationFrame(loop)
+    if (!frame && !ctrl.signal.aborted) frame = requestAnimationFrame(loop)
   }
   function reset() {
+    if (!options.active()) stopEffects()
     renderer.resetMotion()
     drag = null
     input.dx = input.dy = carry = 0
@@ -44,7 +47,8 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
     redraw()
   }
   function resize() {
-    const oldWidth = width, oldHeight = height
+    const oldWidth = width,
+      oldHeight = height
     const ratio = innerWidth / Math.max(1, innerHeight)
     height = Math.max(300, Math.round(240 / ratio))
     width = Math.max(240, Math.round(height * ratio))
@@ -69,7 +73,7 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
     game = m
     if (game) {
       game.fx = sound
-      game.onWave = () => options.wave(game!)
+      game.onWave = game.onMagnet = () => options.wave(game!)
       options.refresh(game)
     }
     reset()
@@ -172,6 +176,7 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
         if (!game) return
         carry = Math.max(0, carry - STEP)
       }
+      laserHum(game.pilot.weapon === 'Laser' && game.shots.some((s) => s.weapon === 'Laser' && !s.charging))
       // Include the time between simulation ticks, independent of the slower HUD updates.
       if (!game.boss) options.waveProgress(Math.min(1, (game.age + carry) / game.level.duration))
       if (now - uiTime > 75 || game.state !== 'flying') {
@@ -180,7 +185,7 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
       }
     }
     if (game) renderer.battle(game, options.reduced(), options.active() ? carry / STEP : 1)
-    else renderer.home(options.reduced() ? 0 : clock)
+    else renderer.home(options.reduced() ? 0 : clock, options.loadout())
     // An open dialog needs a single frame on entry, resize or a graphics change.
     if (options.active() || (options.homeVisible() && !options.reduced())) redraw()
   }
@@ -193,6 +198,7 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
     resize,
     redraw,
     destroy() {
+      laserHum(false)
       ctrl.abort()
       cancelAnimationFrame(frame)
     }

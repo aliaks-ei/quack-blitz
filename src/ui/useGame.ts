@@ -30,7 +30,8 @@ function progress({ ship, skin, trail, ...career }: Profile) {
 }
 
 export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
-  let snapshot = load('career')
+  const latestCareer = () => load('career.v3') ?? load('career')
+  let snapshot = latestCareer()
   const { profile, settings } = reactive(readCareer(snapshot))
   const { modern, audio, soundtrack, reduced } = toRefs(settings)
   const screen = ref<Screen>('home')
@@ -46,24 +47,42 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     if (context && !player.value) player.value = createPlayer(context)
   }
   watch([audio, effectsVolume], () => setMuted(!audio.value, effectsVolume.value), {
-    immediate: true, flush: 'sync'
+    immediate: true,
+    flush: 'sync'
   })
   const track = computed(() => {
     if (!visible.value || !audio.value || !soundtrack.value) return null
     if (!game.value) return menu
-    return screen.value === 'play' ? battleTrack(game.value.level.galaxy, game.value.boss || game.value.approaching) : null
+    return screen.value === 'play'
+      ? battleTrack(game.value.level.galaxy, game.value.boss || game.value.approaching)
+      : null
   })
+  // Decode the finale music before its three-second warning, even offline.
+  watch(
+    () => track.value && game.value?.beforeBoss && player.value,
+    (play) => {
+      if (play) play.prepareBoss()
+    }
+  )
   // Try autoplay when music first becomes audible. A gesture can resume a blocked context.
-  watch(track, (url) => {
-    if (url && !player.value) unlock()
-  }, { immediate: true })
+  watch(
+    track,
+    (url) => {
+      if (url && !player.value) unlock()
+    },
+    { immediate: true }
+  )
   // Skip the menu download if the player launches a run immediately.
-  watch([player, track], ([update, url], _, cleanup) => {
-    if (!update) return
-    if (url !== menu) return update(url, musicVolume.value)
-    const timer = window.setTimeout(() => update(url, musicVolume.value), 180)
-    cleanup(() => clearTimeout(timer))
-  }, { immediate: true })
+  watch(
+    [player, track],
+    ([update, url], _, cleanup) => {
+      if (!update) return
+      if (url !== menu) return update(url, musicVolume.value)
+      const timer = window.setTimeout(() => update(url, musicVolume.value), 180)
+      cleanup(() => clearTimeout(timer))
+    },
+    { immediate: true }
+  )
   watch(musicVolume, (level) => player.value?.(track.value, level))
   const notice = ref('')
   const storageOk = ref(true)
@@ -83,7 +102,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   // Storage events may be delayed while a tab is asleep. Check again at the point
   // of use so an old run can never resume over a different checkpoint.
   function synchronize() {
-    const latest = load('career')
+    const latest = latestCareer()
     if (latest === snapshot) return false
     const incoming = readCareer(latest)
     const changed = progress(incoming.profile) !== progress(readCareer(snapshot).profile)
@@ -98,7 +117,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   }
   function persist(data: SaveData = { profile, settings }) {
     const next = JSON.stringify({ ...data.profile, settings: data.settings })
-    storageOk.value = save('career', next)
+    storageOk.value = save('career.v3', next)
     if (storageOk.value) snapshot = next
     return storageOk.value
   }
@@ -113,6 +132,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     if (synchronize()) return
     profile[key] = index
     persist()
+    host.redraw()
   }
   function remember(m: Mission, won = false) {
     if (synchronize()) return false
@@ -124,10 +144,10 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
       profile.seconds += a.time - baseline.time
       if (won || (a.wave !== baseline.wave && baseline.wave % perGalaxy === 0)) profile.bosses++
     }
-    const earned=m.medals&~profile.medals
-    if(earned){
-      profile.medals|=earned
-      m.message(earned&1?'Courier ace':earned&2?'On beat':'Steady hand',2,'Mastery medal',true)
+    const earned = m.medals & ~profile.medals
+    if (earned) {
+      profile.medals |= earned
+      m.message(earned & 1 ? 'Courier ace' : earned & 2 ? 'On beat' : 'Steady hand', 2, 'Mastery medal', true)
     }
     baseline = { ...a }
     if (a.day) {
@@ -145,9 +165,9 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     return true
   }
   function show(next: Screen) {
+    screen.value = next
     host.reset()
     notice.value = ''
-    screen.value = next
     if (next === 'play') (document.activeElement as HTMLElement)?.blur()
     else if (next !== 'home')
       nextTick(() => document.querySelector<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true }))
@@ -182,17 +202,17 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     const start = checkpoint
       ? { ...checkpoint, ship, skin, trail }
       : fresh({ ship, skin, trail }, galaxy * perGalaxy + 1, daily ? utcDay() : 0)
-    if (daily) Object.assign(start, { ship: 0, skin: 0, trail: 0 })
+    if (daily) start.ship = 0
     baseline = { ...start }
     host.launch(start)
     if (!remember(game.value!)) return
-    sound('go')
     show('play')
+    sound('go')
   }
   function retry() {
     const c = game.value!.checkpoint
     if (c.day) launch(undefined, 0, true)
-    else launch({ ...c, lives: Math.max(c.lives, 3) })
+    else launch(c)
   }
   function pause() {
     if (screen.value !== 'play') return
@@ -230,7 +250,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
       musicVolume.value = level
       save('musicVolume', String(level))
     }
-    if (soundtrack.value !== (level > 0)) {
+    if (soundtrack.value !== level > 0) {
       soundtrack.value = level > 0
       persist()
     }
@@ -250,6 +270,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     host = runtime(canvas.value!, {
       active: () => screen.value === 'play',
       homeVisible: () => screen.value === 'home',
+      loadout: () => profile,
       modern: () => modern.value,
       reduced: () => reduced.value,
       pause,
@@ -264,11 +285,14 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     window.addEventListener(
       'storage',
       (event) => {
-        if (event.key === null || event.key === 'quackblitz.career') synchronize()
+        if (event.key === null || event.key === 'quackblitz.career' || event.key === 'quackblitz.career.v3')
+          synchronize()
       },
       events
     )
-    const visibility = () => { visible.value = !document.hidden }
+    const visibility = () => {
+      visible.value = !document.hidden
+    }
     document.addEventListener('visibilitychange', visibility, events)
     window.addEventListener('pageshow', visibility, events)
     window.addEventListener('pageshow', synchronize, events)
@@ -302,7 +326,11 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
           else if (['settings', 'saves', 'help', 'hangar'].includes(screen.value)) back()
           else if (screen.value !== 'home') home()
         }
-        if ((e.code === 'Enter' || e.code === 'Space') && !(e.target instanceof HTMLButtonElement)) {
+        if (
+          (e.code === 'Enter' || e.code === 'Space') &&
+          !(e.target instanceof HTMLButtonElement) &&
+          !(e.target instanceof HTMLSelectElement)
+        ) {
           e.preventDefault()
           if (screen.value === 'home') launch(profile.checkpoint ?? undefined)
           else if (screen.value === 'play') game.value!.activate()

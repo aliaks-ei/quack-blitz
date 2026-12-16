@@ -1,0 +1,353 @@
+import type { Mission } from './mission'
+import { clamp, colors, type Weapon } from './content'
+import { distance, lerp, sweep, compact, type Point, type Enemy, type Shot, type Beam } from './entities'
+import { shielded } from './director'
+import { guarded } from './finales'
+const { min, max, abs, hypot, sin, cos } = Math
+const cadence = { Pulse: 0.18, Laser: 0.18, Tesla: 0.275, Homing: 0.255, Ricochet: 0.17 }
+const power = { Pulse: 1, Laser: 0.64, Tesla: 1.85, Homing: 1.7, Ricochet: 1.7 }
+export function fire(m: Mission) {
+  const { weapon, ship } = m.pilot,
+    tier = max(m.blitz ? 3 : 1, m.tier),
+    p = m.p
+  const speed = max(335, m.height * 1.18)
+  // During a sustained beam the reload timer drives only the escorts.
+  const sustained = weapon === 'Laser' && m.shots.some((s) => s.weapon === 'Laser')
+  const rate = cadence[weapon] - (weapon === 'Pulse' ? max(0, tier - 4) * 0.016 : 0)
+  p.reload = rate * (m.blitz ? 0.63 : 1)
+  const bolt = (kind: Weapon, x: number, angle: number, delay = 0, helper = false) => {
+    const radius = kind === 'Ricochet' ? 2 + tier * 0.55 : 1.65
+    const shot: Shot = {
+      x,
+      y: p.y - 10,
+      vx: sin(angle) * speed,
+      vy: -cos(angle) * speed,
+      weapon: kind,
+      damage: helper ? 1 : power[kind] * (1 + (tier - 1) * (kind === 'Pulse' ? 0.02 : 0.09)),
+      tier,
+      radius,
+      delay,
+      offset: x - p.x,
+      hit: [],
+      life: kind === 'Laser' ? 0.55 : 2.5,
+      charging: kind === 'Laser',
+      source: helper ? 'Wingman' : shipsource
+    }
+    m.track(shot)
+    m.shots.push(shot)
+  }
+  const shipsource = ship === 0 ? 'Comet' : 'pilot'
+  const bank =
+    weapon === 'Ricochet'
+      ? (m.bank *= -1) * Math.atan2(m.span * 0.94, max(80, p.y - max(80, m.height * 0.22)))
+      : 0
+  if (!sustained) bolt(weapon, p.x, bank)
+  if (weapon === 'Pulse')
+    for (let i = 1; i <= (tier >= 4 ? 4 : tier >= 2 ? 2 : 0); i++) {
+      const angle = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.13
+      bolt(weapon, p.x + angle * 12, angle, i * 0.035)
+    }
+  if (weapon !== 'Laser' && ship === 0 && m.hold >= 0.8) {
+    bolt(weapon, p.x + 3, bank, 0.082)
+    m.hold = 0
+    m.flare = 0.2
+  }
+  if (m.wing) for (const d of [-22, 22]) bolt('Pulse', p.x + d, 0, 0, true)
+  if (sustained) return
+  m.muzzle = 0.075
+  m.fx(weapon === 'Laser' ? 'sight' : 'fire')
+}
+function nearest(m: Mission, p: Point, allow: (e: Enemy) => boolean, limit = Infinity) {
+  let best: Enemy | undefined,
+    dist = limit
+  for (const e of m.enemies) {
+    if (!m.hasTarget(e) || !allow(e)) continue
+    const d = distance(p, e)
+    if (d < dist || (d === dist && (!best || e.id < best.id))) {
+      best = e
+      dist = d
+    }
+  }
+  return best
+}
+function contacts(m: Mission, s: Shot, from: Point, to: Point, t0 = 0, t1 = 1) {
+  const hits: { e: Enemy; t: number; at: Point; armor?: boolean }[] = []
+  for (const e of m.enemies) {
+    if (!m.hasTarget(e)) continue
+    const before = e.prev ?? e,
+      r = s.radius ?? 1.5
+    const a = t0 === 1 ? e : lerp(before, e, t0),
+      b = t1 === 1 ? e : lerp(before, e, t1)
+    if (e.role === 'arm') {
+      const arm = m.beams.find((b) => b.owner === e.id && b.y)
+      if (arm) {
+        const tip = sweep(from, to, { x: arm.x, y: arm.y! }, 10 + r)
+        if (tip !== Infinity) hits.push({ e, t: tip, at: lerp(from, to, tip) })
+      }
+    }
+    // The two armored wings sit behind the seals. The open eye is the only
+    // vulnerable surface during Last light.
+    if (e.kind === 'Boss' && e.level.galaxy === 9) {
+      for (const side of [-1, 1]) {
+        const shift = side * m.span * 0.25
+        const t = sweep(from, to, { x: b.x + shift, y: b.y }, m.span * 0.112 + r, m.span * 0.056 + r, {
+          x: a.x + shift,
+          y: a.y
+        })
+        if (t !== Infinity) hits.push({ e, t, at: lerp(from, to, t), armor: true })
+      }
+      if (m.phase === 4 && m.window) {
+        const t = sweep(from, to, b, e.w * 0.66 + r, e.h * 0.38 + r, a)
+        if (t !== Infinity) {
+          hits.push({ e, t, at: lerp(from, to, t) })
+          continue
+        }
+        // Leave the central aperture open across multiple fixed steps.
+        if (Math.abs(to.x - e.x) <= e.w * 0.66 + r) continue
+      }
+    }
+    const shield = shielded(m, e)
+    const t = sweep(from, to, b, (shield ? 16 : e.w) + r, (shield ? 15 : e.h) + r, a)
+    if (t !== Infinity)
+      hits.push({
+        e,
+        t,
+        at: lerp(from, to, t),
+        armor: e.kind === 'Boss' && e.level.galaxy === 9 && m.phase === 4
+      })
+  }
+  return hits.sort((a, b) => a.t - b.t || a.e.id - b.e.id)
+}
+function blocked(m: Mission, s: Shot, e: Enemy, v: Point) {
+  if (
+    guarded(m, e) ||
+    (e.cargo &&
+      (e.age >= 6 || m.enemies.some((b) => b.hp > 0 && b.kind === 'Armor' && b.links?.includes(e.id))))
+  )
+    return true
+  if (!shielded(m, e)) return false
+  return !(['Pulse', 'Ricochet', 'Tesla'].includes(s.weapon) && abs(v.x) >= abs(v.y) * 0.24)
+}
+function strike(m: Mission, s: Shot, e: Enemy, at: Point, v: Point, amount: number, armor = false) {
+  const hp = e.hp,
+    block = armor || blocked(m, s, e, v)
+  // A broad fan can land five simultaneous bolts on a giant hull.
+  // Keep the central bolt at full strength and attenuate the outer lanes.
+  if (e.kind === 'Boss') {
+    if (s.weapon === 'Pulse' && s.offset && s.source !== 'Wingman') amount *= 0.36
+    if (s.weapon === 'Ricochet' && s.bounced) amount /= 1 + (s.tier ?? 1) * 0.095
+  }
+  if (!block) m.hit(e, amount, at)
+  const outcome = block ? 'blocked' : e.hp <= 0 ? 'destroyed' : 'damaged'
+  m.impact(s.id!, e.id, s.weapon, at, v, outcome, hp - max(0, e.hp))
+  if (block) m.fx('block')
+  else if (e.hp > 0 && s.weapon !== 'Tesla')
+    m.fx(['Part', 'Armor', 'Rock'].includes(e.kind) ? 'armor' : s.weapon)
+  return !block
+}
+function laser(m: Mission, s: Shot, dt: number) {
+  s.x = m.p.x
+  s.y = m.p.y - 10
+  s.beam = 0
+  s.nextHit ??= new Map()
+  s.contact ??= new Map()
+  // A beam can outlive an entire wave. Keep only live cooldowns, including
+  // the brief lockout if a target leaves and immediately re-enters the ray.
+  for (const [id, until] of s.nextHit) if (until <= m.tickId) s.nextHit.delete(id)
+  const seen = new Set<number>()
+  for (const { e, at, armor } of contacts(m, s, s, { x: s.x, y: 0 }, 1, 1)) {
+    if (seen.has(e.id)) continue
+    seen.add(e.id)
+    const v = { x: 0, y: -1 }
+    if (shielded(m, e)) {
+      const time = (s.contact.get(e.id) ?? 0) + dt
+      s.contact.set(e.id, time)
+      if (time >= 0.55 - 1e-8) e.exposed = 1
+    }
+    const block = armor || blocked(m, s, e, v)
+    if (!s.nextHit.has(e.id)) {
+      strike(m, s, e, at, v, s.damage, armor)
+      s.nextHit.set(e.id, m.tickId + 6)
+    }
+    if (block) {
+      s.beam = at.y
+      break
+    }
+  }
+  for (const id of s.contact.keys()) if (!seen.has(id)) s.contact.delete(id)
+}
+export function moveShot(m: Mission, s: Shot, dt: number) {
+  m.track(s)
+  s.prev = { x: s.x, y: s.y }
+  if ((s.delay ?? 0) > 0) {
+    s.x = m.p.x + (s.offset ?? 0)
+    s.y = m.p.y - 10
+    s.delay! -= dt
+    if (s.delay! > 1e-8) return true
+    s.delay = 0
+  }
+  const tier = s.tier ?? 1
+  if (s.weapon === 'Laser') {
+    if (m.pilot.weapon !== 'Laser' || !m.canFire || m.victoryTime) {
+      m.fx('release')
+      return false
+    }
+    s.tier = max(m.blitz ? 3 : 1, m.tier)
+    s.charging = s.life > 1e-8
+    if (s.charging) {
+      s.life = max(0, s.life - dt)
+      s.x = m.p.x
+      s.y = m.p.y - 10
+      s.beam = 0
+      return true
+    }
+    // A held Comet lane doubles the existing beam briefly. A second
+    // persistent shot would stack forever and bypass the contact limiter.
+    if (m.pilot.ship === 0 && m.hold >= 0.8) {
+      m.hold = 0
+      m.flare = 0.2
+    }
+    // Match the former burst damage averaged over firing and recharge.
+    const focused = m.pilot.ship === 0 && m.flare > 0
+    s.damage = ((power.Laser + 0.09 * (s.tier - 1)) * (focused ? 2 : 1)) / (m.blitz ? 0.63 : 1)
+    laser(m, s, dt)
+    return true
+  }
+  if (s.weapon === 'Homing') {
+    let e = m.enemies.find((e) => e.id === s.lock && m.hasTarget(e) && e.y < s.y)
+    if (!e) e = nearest(m, s, (e) => e.y < s.y)
+    s.lock = e?.id
+    if (e) {
+      const speed = hypot(s.vx, s.vy),
+        a = Math.atan2(s.vx, -s.vy)
+      const target = clamp(Math.atan2(e.x - s.x, s.y - e.y), -1.28, 1.28)
+      const angle = a + (target - a) * min(1, dt * (8 + tier * 4))
+      s.vx = sin(angle) * speed
+      s.vy = -cos(angle) * speed
+    }
+  }
+  let start = 0
+  for (let leg = 0; leg < 2; leg++) {
+    const left = (m.width - m.span) / 2 + (s.radius ?? 1),
+      right = m.width - left
+    const rail = s.vx < 0 ? left : right
+    const t = s.weapon === 'Ricochet' && !s.bounced && s.vx ? clamp((rail - s.x) / (s.vx * dt), 0, 1) : 1
+    const end = { x: s.x + s.vx * dt * (t - start), y: s.y + s.vy * dt * (t - start) }
+    const hit = contacts(m, s, s, end, start, t)[0]
+    if (hit) {
+      const { at, e } = hit
+      Object.assign(s, at)
+      const landed = strike(m, s, e, at, { x: s.vx, y: s.vy }, s.damage, hit.armor)
+      s.end = 'absorbed'
+      if (landed && s.weapon === 'Tesla') {
+        m.fx('Tesla')
+        let last = e
+        const used = new Set([e.id])
+        for (let i = 0; i < min(4, 1 + Math.floor(tier / 1.5)); i++) {
+          const b = nearest(m, last, (b) => !used.has(b.id), 110 ** 2)
+          if (!b) break
+          used.add(b.id)
+          m.arcs.push({ a: { x: last.x, y: last.y }, b: { x: b.x, y: b.y }, life: 0.14 })
+          if (!strike(m, s, b, b, { x: b.x - last.x, y: b.y - last.y }, s.damage * 0.78)) break
+          last = b
+        }
+      }
+      return false
+    }
+    Object.assign(s, end)
+    if (s.weapon !== 'Ricochet' || s.bounced || abs(s.x - rail) > 0.0001) break
+    m.impact(s.id!, 0, 'wall', s, { x: s.vx, y: s.vy }, 'reflected', 0)
+    m.fx('rail')
+    s.bounced = true
+    s.vx *= -1
+    s.damage *= 1 + tier * 0.15
+    start = t
+  }
+  return (s.life -= dt) > 0 && s.y > -24 && s.x > -24 && s.x < m.width + 24
+}
+export function beamX(b: Beam, y: number) {
+  return b.x + (y - 30) * Math.tan(b.angle)
+}
+export function incoming(m: Mission, dt: number) {
+  const p = m.p,
+    prev = m.lastPilot
+  for (const e of m.enemies) {
+    if (e.age < 0 || e.hp <= 0 || e.fade || e.role === 'echo') continue
+    const t = sweep(prev, p, e, e.w + 5, e.h + 5, e.prev)
+    if (t === Infinity) continue
+    const v = { x: p.x - e.x, y: p.y - e.y }
+    const kind = e.kind === 'Rock' ? 'rock' : e.kind === 'Mine' ? 'mine' : 'body'
+    m.damage(kind, lerp(lerp(prev, p, t), e, 6 / (e.w + 5)), e.id, v)
+    if (kind === 'mine') {
+      m.burst(e, '#ff9944')
+      e.hp = 0
+      e.end = 'expired'
+    }
+  }
+  compact(m.eggs, (b) => {
+    m.track(b)
+    const from = (b.prev = { x: b.x, y: b.y })
+    b.x += b.vx * dt
+    b.y += b.vy * dt
+    if (b.bounce && (b.x < 5 || b.x > m.width - 5)) {
+      b.vx *= -1
+      b.bounce = false
+      b.x = clamp(b.x, 5, m.width - 5)
+    }
+    b.angle += dt * 3
+    const egg = !b.kind || b.kind === 'egg'
+    const radius =
+      egg && !p.immune && m.bubble
+        ? 30
+        : egg && !p.immune && m.haloReady && from.y <= prev.y && b.vy > 0
+          ? 19
+          : 10
+    const t = sweep(from, b, p, radius, radius, prev)
+    if (t !== Infinity && !(egg && m.blink)) {
+      const at = lerp(from, b, t)
+      m.damage(b.kind ?? 'egg', at, b.id!, { x: b.vx, y: b.vy })
+      m.end(b, 'absorbed')
+      return false
+    }
+    if (
+      egg &&
+      !b.near &&
+      b.y > p.y + 3 &&
+      distance(b, p) < 18 ** 2 &&
+      !p.immune &&
+      !m.blink &&
+      !m.defeatTime &&
+      !m.victoryTime
+    ) {
+      b.near = true
+      m.pilot.near++
+      m.award(125)
+      m.charge(8)
+      if (m.pilot.ship === 3 && !m.blitz && ++m.sparks === 3) {
+        m.sparks = 0
+        m.charge(25)
+        m.flare = 0.3
+        m.popup(p, '+25 Blitz', colors.Pulse)
+      } else m.popup(p, 'Close!', '#70ffff')
+    }
+    if (b.x > -16 && b.x < m.width + 16 && b.y < m.height + 16) return true
+    m.end(b, 'escaped')
+    return false
+  })
+  compact(m.beams, (b) => {
+    m.track(b)
+    b.prev = { x: b.x, y: b.y ?? 30 }
+    const before = beamX(b, prev.y) - prev.x
+    b.age += dt
+    if (b.age > 0.9 && b.age < (b.duration ?? 1.65)) {
+      b.angle += b.spin * dt
+      b.x += (b.vx ?? 0) * dt
+      const after = beamX(b, p.y) - p.x
+      if (p.y >= (b.y ?? 30) && (abs(after) < (b.radius ?? 4) + 5 || before * after < 0))
+        m.damage('beam', { x: clamp(p.x + after, p.x - 7, p.x + 7), y: p.y }, b.id!, { x: -after, y: 1 })
+    }
+    if (b.age < (b.duration ?? 1.65)) return true
+    m.end(b, 'expired')
+    return false
+  })
+}

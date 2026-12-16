@@ -1,12 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useGame } from './ui/useGame'
-import { colors, clockText } from './engine/content'
+import { hearts, badges } from './graphics/masters'
+import { colors, clockText, milestone, weapons } from './engine/content'
 import Guide from './ui/Guide.vue'
 import Hangar from './ui/Hangar.vue'
 import SavePanel from './ui/SavePanel.vue'
 import Icon from './ui/Icon.vue'
 
+const effects = [
+  ['Shield', '◆'],
+  ['Wingmen', '✦'],
+  ['Freeze', '❄'],
+  ['Bubble', '◉'],
+  ['Afterburner', '»'],
+  ['Magnet', '∩']
+] as const
 const canvas = ref<HTMLCanvasElement | null>(null)
 const {
   game,
@@ -40,11 +49,23 @@ const {
   toggleMotion,
   toggleFull
 } = useGame(canvas)
+const status = computed(() => {
+  const m = game.value
+  if (!m) return ''
+  return [
+    ...effects.filter(([name]) => m.timers[name]).map(([name]) => name),
+    m.blitz ? 'Blitz active' : m.pilot.charge === 100 ? 'Blitz ready' : ''
+  ]
+    .filter(Boolean)
+    .join(', ')
+})
 const touch = matchMedia('(pointer:coarse)').matches
 
 function cycleFocus(event: KeyboardEvent) {
   const panel = event.currentTarget as HTMLElement
-  const stops = panel.querySelectorAll<HTMLElement>('button:enabled, input:enabled, [tabindex="0"]')
+  const stops = panel.querySelectorAll<HTMLElement>(
+    'button:enabled, input:enabled,select:enabled, [tabindex="0"]'
+  )
   const first = stops[0],
     last = stops[stops.length - 1]
   if (!first) return
@@ -107,8 +128,20 @@ function cycleFocus(event: KeyboardEvent) {
         <div class="score">
           {{ String(game.pilot.score).padStart(6, '0') }}
           <div class="hearts" :aria-label="game.pilot.lives + ' lives'">
-            {{ '♥'.repeat(game.pilot.lives)
-            }}<small v-if="game.pilot.food"> +{{ game.pilot.food }}/5</small>
+            <template v-for="n in 5" :key="n">
+              <img
+                v-if="modern"
+                class="heart"
+                :class="{
+                  gain: game.restored && game.pilot.lives === n,
+                  lost: game.hurt && game.pilot.lives + 1 === n
+                }"
+                :src="hearts[Number(n <= game.pilot.lives)]"
+                alt=""
+              />
+              <span v-else :style="{ opacity: n <= game.pilot.lives ? 1 : 0.32 }">♥</span>
+            </template>
+            <small>+1 at {{ (Math.floor(game.pilot.score / milestone) + 1) * 50 }}k</small>
           </div>
         </div>
         <div class="wave">
@@ -117,10 +150,14 @@ function cycleFocus(event: KeyboardEvent) {
             }}<span v-if="game.pilot.day"> / 6</span></strong
           >
           <small :style="{ color: game.level.color }">{{
-            game.boss ? game.level.foe : game.level.name
+            game.boss ? game.level.foe + ' · ' + game.phase : game.level.name
           }}</small>
         </div>
-        <div v-if="game.boss && game.enemies[0]?.kind === 'Boss'" class="hp" :style="{opacity: Math.min(1,game.age)}">
+        <div
+          v-if="game.boss && game.enemies[0]?.kind === 'Boss'"
+          class="hp"
+          :style="{ opacity: Math.min(1, game.age) }"
+        >
           <div :style="{ width: (100 * game.enemies[0].hp) / game.enemies[0].max + '%' }"></div>
         </div>
         <div v-else-if="!game.boss" class="timer">
@@ -134,33 +171,51 @@ function cycleFocus(event: KeyboardEvent) {
         role="status"
         :style="{ opacity: Math.min(1, game.bannerTime * 4) }"
       >
-        <strong>{{ game.banner }}</strong
-        ><span>{{ game.sub }}</span>
+        <strong>{{ game.banner }}</strong><span>{{ game.sub }}</span>
+      </div>
+      <div v-if="!game.defeatTime" class="effects">
+        <template v-for="([name, icon], i) in effects" :key="name">
+          <Transition name="fade">
+            <span
+              v-if="game.timers[name]"
+              :style="{ color: colors[name], gridColumn: i + 1 }"
+              :class="{ ending: i > 0 && game.timers[name] <= 1 }"
+              :aria-label="name + ' ' + (i ? Math.ceil(game.timers[name]) + ' seconds' : 'active')"
+            >
+              {{ icon }}<b>{{ name }}</b
+              >{{ i ? Math.ceil(game.timers[name]) + 's' : '' }}
+            </span>
+          </Transition>
+        </template>
+        <div class="sr" role="status">{{ status }}</div>
       </div>
       <footer v-if="!game.defeatTime">
         <button
           v-if="game.canBlitz"
           aria-label="Activate Blitz"
           class="blitz"
-          :class="{ ready: game.pilot.charge === 100 || game.blitz }"
+          :class="{ ready: game.pilot.charge === 100, active: game.blitz }"
           @click="
             game.activate()
             ;($event.currentTarget as HTMLButtonElement).blur()
           "
         >
           <span
-            ><Icon name="bolt" /> {{ game.blitz ? 'Blitz!' : touch ? 'Tap Blitz' : 'Space · Blitz' }}</span
+            ><Icon name="bolt" />
+            {{
+              game.blitz
+                ? 'Blitz ' + game.blitz.toFixed(1) + 's'
+                : (touch ? 'Tap' : 'Space') +
+                  ' · ' +
+                  (game.pilot.charge === 100 ? 'Ready' : Math.floor(game.pilot.charge) + '%')
+            }}</span
           >
-          <i
-            ><i
-              :style="{ width: (game.blitz ? game.blitz / 3.2 : game.pilot.charge / 100) * 100 + '%' }"
-            ></i
-          ></i>
         </button>
         <span v-else>{{ game.level.stage === 'Treasure' ? 'Catch stars' : 'Dodge rocks' }}</span>
         <strong v-if="game.combo >= 2">{{ game.combo }}× combo</strong>
         <span v-if="game.canFire" :style="{ color: colors[game.pilot.weapon] }"
-          >{{ game.pilot.gun }}× {{ game.pilot.weapon }}</span
+          ><img :src="badges[weapons.indexOf(game.pilot.weapon)]" class="badge" alt="" />
+          {{ game.pilot.weapon }} · Lv {{ game.tier }}</span
         >
       </footer>
     </template>
@@ -194,13 +249,25 @@ function cycleFocus(event: KeyboardEvent) {
             </button>
             <label class="row volume">
               Music
-              <input type="range" min="0" max="100" :disabled="!audio"
-                :value="soundtrack ? musicVolume : 0" @input="setVolume('music', $event)" />
+              <input
+                type="range"
+                min="0"
+                max="100"
+                :disabled="!audio"
+                :value="soundtrack ? musicVolume : 0"
+                @input="setVolume('music', $event)"
+              />
             </label>
             <label class="row volume">
               Effects
-              <input type="range" min="0" max="100" :disabled="!audio"
-                :value="effectsVolume" @input="setVolume('effects', $event)" />
+              <input
+                type="range"
+                min="0"
+                max="100"
+                :disabled="!audio"
+                :value="effectsVolume"
+                @input="setVolume('effects', $event)"
+              />
             </label>
             <button class="row switch" role="switch" :aria-checked="reduced" @click="toggleMotion">
               Reduce motion<i />
@@ -220,8 +287,9 @@ function cycleFocus(event: KeyboardEvent) {
           :restore="restore"
           @back="back"
         />
-        <Guide v-else-if="screen === 'help'" @close="back" />
+        <Guide :reduced="reduced" v-else-if="screen === 'help'" @close="back" />
         <Hangar
+          :reduced="reduced"
           v-else-if="screen === 'hangar'"
           :profile="profile"
           @customize="customize"
@@ -260,7 +328,7 @@ function cycleFocus(event: KeyboardEvent) {
                 {{
                   game.pilot.day
                     ? 'Daily retries start from wave 1.'
-                    : 'Retry this wave with at least 3 hearts.'
+                    : 'Retry with the hearts and gear you had at wave start.'
                 }}
               </p>
               <button class="primary compact" @click="retry">Retry</button>

@@ -4,36 +4,55 @@ export const galaxies = [
   ['Mint Lagoon', '#31efb9', 'Duckmother'],
   ['Neon Disco', '#ff5dc8', 'Disco Duck'],
   ['Crystal Rift', '#4edcff', 'Cosmic Egg'],
-  ['Solar Crown', '#ffa738', 'King Quack'],
-  ['Iron Eclipse', '#759cff', 'Mecha Duck'],
-  ['Coral Reef', '#ff6379', 'Duckmother'],
-  ['Aurora Drift', '#6cfd86', 'Disco Duck'],
-  ['Final Frontier', '#d78aff', 'Cosmic Egg']
+  ['Solar Crown', '#ffa738', 'Solstice'],
+  ['Iron Eclipse', '#759cff', 'The Lodestone'],
+  ['Coral Reef', '#ff6379', 'Admiral Inkwell'],
+  ['Aurora Drift', '#6cfd86', 'Prismwing'],
+  ['Final Frontier', '#d78aff', 'Quacknarok']
 ] as const
 export const ships = [
-  { name: 'Comet', unlock: 0, ability: 'Shorter firing cooldown' },
-  { name: 'Halo', unlock: 1, ability: 'Shield every other wave' },
-  { name: 'Wisp', unlock: 3, ability: 'Faster flight and wider pickup range' },
-  { name: 'Volt', unlock: 5, ability: '50% more Blitz from kills' }
+  {
+    name: 'Comet',
+    unlock: 0,
+    ability: 'Hold one lane for 0.8s to fire a focused double burst. Moving a hull width resets the charge.'
+  },
+  {
+    name: 'Halo',
+    unlock: 1,
+    ability: 'Return one egg from the front. The crescent recharges after 8s without a hit. Watch your back.'
+  },
+  {
+    name: 'Wisp',
+    unlock: 3,
+    ability:
+      'Glide for 0.4s, then reverse to blink 60 units through eggs. Recharges in 3s. Wider pickup reach.'
+  },
+  {
+    name: 'Volt',
+    unlock: 5,
+    ability:
+      'Skim three eggs to gain 25 extra Blitz. Hits reset the sparks. Immunity and Blitz pause charging.'
+  }
 ]
 export const skins = ['#ff415c', '#59f6ff', '#ffd056', '#b991ff']
 export const trails = ['#44ebff', '#ff7bee', '#ffc35b', '#8aff9f']
-export const weapons = ['Pulse', 'Laser', 'Plasma', 'Homing', 'Tesla', 'Shotgun'] as const
+export const weapons = ['Pulse', 'Laser', 'Tesla', 'Homing', 'Ricochet'] as const
 export type Weapon = (typeof weapons)[number]
-export const weaponSymbols: Partial<Record<Weapon, string>> = {
+export const weaponSymbols: Record<Weapon, string> = {
+  Pulse: 'P',
   Laser: 'L',
-  Plasma: 'P',
-  Homing: 'H',
   Tesla: 'T',
-  Shotgun: 'B'
+  Homing: 'H',
+  Ricochet: 'R'
 }
 export const weaponGuide: Record<Weapon, string> = {
-  Pulse: 'Fast, straight shots',
-  Laser: 'Beams pierce the flock',
-  Plasma: 'Rounds burst on impact',
-  Homing: 'Missiles follow targets',
-  Tesla: 'Lightning arcs to nearby ducks',
-  Shotgun: 'Heavy, slow-firing bursts'
+  Pulse: 'Staggered gold bolts stop at the first target. Power widens the fan, then speeds it up.',
+  Laser:
+    'Charge once for 0.55s, then pierce a column continuously. Hold on a Guard to open its shield. Power adds damage.',
+  Tesla:
+    'Hit one duck and arc to nearby neighbors. Power adds links, up to four. Isolated ducks break the chain.',
+  Homing: 'Follow a moving target. Power improves tracking, but an escort can intercept the dart.',
+  Ricochet: 'Bank off one wall to hit from an angle. Power widens the bolt and strengthens the rebound.'
 }
 export const enemies = [
   'Duck',
@@ -59,35 +78,32 @@ export const enemies = [
 ] as const
 export type Kind = (typeof enemies)[number]
 export const utilities = [
-  'Triple',
+  'Power Up',
   'Shield',
-  'Magnet',
-  'Freeze',
   'Wingmen',
-  'Vortex',
-  'Lucky',
-  'Drumstick',
+  'Freeze',
+  'Bubble',
+  'Afterburner',
+  'Magnet',
   'Star'
 ] as const
 export type Drop = (typeof utilities)[number] | Weapon
-export const magnetDuration = 12
-
+export const durations = { Wingmen: 10, Freeze: 5, Bubble: 3, Afterburner: 4, Magnet: 5 }
+export const milestone = 50000
 export const colors: Record<Drop, string> = {
-  Triple: '#76ff8e',
+  'Power Up': '#76ff8e',
   Shield: '#54beff',
   Magnet: '#ec92ff',
   Freeze: '#83faff',
   Wingmen: '#b7e5ff',
-  Vortex: '#df93ff',
-  Lucky: '#ffce39',
-  Drumstick: '#ff945f',
+  Bubble: '#5abaff',
+  Afterburner: '#68ffd0',
   Star: '#ffe946',
-  Pulse: '#67ebff',
+  Pulse: '#ffdf4a',
   Laser: '#ff516c',
-  Plasma: '#4e9aff',
   Homing: '#63ff99',
   Tesla: '#ca85ff',
-  Shotgun: '#ffe060'
+  Ricochet: '#65efff'
 }
 export const specials = ['Asteroids', 'Treasure', 'Tornado', 'Meteors', 'Golden rush'] as const
 export type Stage = (typeof specials)[number] | 'Flock' | 'Boss'
@@ -137,7 +153,7 @@ export interface Checkpoint extends Loadout {
   weapon: Weapon
   lives: number
   shield: boolean
-  food: number
+  magnetUsed: boolean
   charge: number
   perfect: number
   kills: number
@@ -161,7 +177,7 @@ export function fresh(loadout: Loadout, wave = 1, day = 0): Checkpoint {
     weapon: 'Pulse',
     lives: 3,
     shield: false,
-    food: 0,
+    magnetUsed: false,
     charge: 0,
     perfect: 0,
     kills: 0,
