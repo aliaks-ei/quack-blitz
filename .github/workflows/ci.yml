@@ -15,14 +15,10 @@ concurrency:
 jobs:
   check:
     name: Build and test
-    permissions:
-      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
@@ -30,12 +26,6 @@ jobs:
       - run: npm ci
       - name: Type-check and build
         run: npm run build
-      - name: Store the locked offline build as a repository blob
-        if: github.event.pull_request.number == 13 && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          node -e "process.stdout.write(JSON.stringify({encoding:'base64',content:require('fs').readFileSync('index.html','base64')}))" | gh api "repos/$GITHUB_REPOSITORY/git/blobs" --input - --jq '.sha'
       - name: Check that the committed index.html matches the build
         run: git diff --exit-code --stat -- index.html || (echo "::error::Run npm run build and commit index.html" && exit 1)
       - run: npm test
