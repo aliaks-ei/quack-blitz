@@ -51,7 +51,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   const track = computed(() => {
     if (!visible.value || !audio.value || !soundtrack.value) return null
     if (!game.value) return menu
-    return screen.value === 'play' ? battleTrack(game.value.level.galaxy, game.value.boss) : null
+    return screen.value === 'play' ? battleTrack(game.value.level.galaxy, game.value.boss || game.value.approaching) : null
   })
   // Try autoplay when music first becomes audible. A gesture can resume a blocked context.
   watch(track, (url) => {
@@ -123,6 +123,11 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
       profile.near += a.near - baseline.near
       profile.seconds += a.time - baseline.time
       if (won || (a.wave !== baseline.wave && baseline.wave % perGalaxy === 0)) profile.bosses++
+    }
+    const earned=m.medals&~profile.medals
+    if(earned){
+      profile.medals|=earned
+      m.message(earned&1?'Courier ace':earned&2?'On beat':'Steady hand',2,'Mastery medal',true)
     }
     baseline = { ...a }
     if (a.day) {

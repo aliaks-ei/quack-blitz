@@ -4,24 +4,32 @@ import { colors, magnetDuration, weaponGuide, weapons, weaponSymbols, type Drop 
 const tabs = ['Flying', 'Loot', 'Guns', 'Foes']
 const tab = ref(0)
 const loot: [Drop, string, string][] = [
-  ['Triple', '3×', 'Add three shots, up to 15×'],
+  ['Triple', '3×', 'Clear the green rings for a spread upgrade'],
   ['Shield', 'S', 'Absorb a hit and keep your gun'],
   ['Drumstick', '+', 'Five drumsticks earn a heart'],
   ['Magnet', 'M', `Pull in loot for ${magnetDuration}s. Extras give 500 points.`],
   ['Freeze', 'F', 'Slow enemies for 5 seconds'],
-  ['Wingmen', 'W', 'Two helpers for 18 seconds'],
+  ['Wingmen', 'W', 'Two helpers for 10 seconds'],
   ['Vortex', 'V', 'Pull in nearby enemies and clear eggs'],
-  ['Lucky', '?', 'A surprise power-up']
+  ['Star', '$', 'Complete a star path for bonus points']
 ]
 const threats = [
   ['Armor', 'Extra hits break the plating'],
   ['Diver', 'Move when you see !'],
   ['Ninja', 'Teleports across the flock'],
   ['Medic', 'Heals injured ducks'],
-  ['Mother', 'Splits into two chicks'],
-  ['Gold', 'Drops a surprise'],
+  ['Mother', 'Stop the hatch before the pink bar empties'],
+  ['Gold', 'Clear all three gold formations for a cache'],
+  ['Guard','Flank the blue shield or hit its guard'],
+  ['Relay','Target the unshielded partner'],
+  ['Sniper','Move when the line locks red'],
+  ['Miner','Clear mines before the ring closes'],
+  ['Banker','Watch for one bounce off the edge'],
+  ['Conductor','Break the gold links before the volley'],
+  ['Decoy','Look for the shadow underneath'],
+  ['Courier','Clear both escorts, then catch the marked gun'],
   ['Beams', 'Faint red lines warn you first'],
-  ['Boss', 'Break a phase for a shield']
+  ['Boss', 'Destroy side modules to weaken attacks']
 ]
 defineEmits<{ close: [] }>()
 </script>
@@ -34,8 +42,8 @@ defineEmits<{ close: [] }>()
   </div>
   <div class="panel-body" :key="tab" role="region" :aria-label="tabs[tab]" tabindex="0">
     <div v-if="!tab" class="lessons">
-      <p><b>Fly and dodge</b>Move with your mouse, arrows, WASD or drag. Your ship fires automatically. Eggs and loot keep falling between waves.</p>
-      <p><b>Build your spread</b>Catch green 3× tokens. A hit without a shield resets your gun to 1×.</p>
+      <p><b>Fly and dodge</b>Move with your mouse, arrows, WASD or drag. Your ship fires automatically. Ducks, eggs and loot stay in play as the next wave begins.</p>
+      <p><b>Build your spread</b>Catch green 3× tokens. A hit without a shield costs one tier.</p>
       <p>
         <b>Unleash Blitz</b>Fill the meter with kills and close calls. Press Space or tap Blitz to clear
         eggs and boost your guns.
@@ -49,7 +57,7 @@ defineEmits<{ close: [] }>()
       </div>
     </div>
     <div v-else-if="tab === 2" class="lessons">
-      <p>Hexagons switch guns and keep your shot count.</p>
+      <p>Clear the courier’s escorts first. Catch the hexagon to switch guns or let it pass. Magnet ignores guns.</p>
       <div v-for="w in weapons" :key="w">
         <b class="gun-name" :style="{ color: colors[w] }">
           <span v-if="weaponSymbols[w]" :style="{ backgroundColor: colors[w] }">{{ weaponSymbols[w] }}</span>

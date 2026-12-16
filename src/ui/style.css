@@ -841,7 +841,7 @@ footer,
   transform: scaleX(0);
 }
 .announcement {
-  top: 3.15rem;
+  top: 3.7rem;
   width: 100%;
   text-align: center;
   text-transform: uppercase;
@@ -866,15 +866,17 @@ footer {
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 0.3rem;
   text-transform: uppercase;
   font-size: 0.75rem;
   font-weight: 900;
 }
+footer > :first-child,
 footer strong {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  margin-right: auto;
+}
+footer strong {
+  white-space: nowrap;
   color: var(--gold);
 }
 .blitz {

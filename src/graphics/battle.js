@@ -1,3 +1,4 @@
+import { shielded } from '../engine/director'
 import { colors, magnetDuration, skins, trails, weaponSymbols } from '../engine/content'
 import { createArt } from './art'
 
@@ -72,17 +73,30 @@ export function createRenderer(canvas) {
     ctx.stroke()
   }
   function backdrop(m, t, reduced) {
-    const { color, galaxy, foe } = m.level
-    const { width: w, height: h } = m
     g.background(reduced ? 0 : t, false)
+    const blend = m.previous && m.previous.galaxy !== m.level.galaxy ? min(1, m.age / 2) : 1
+    if (blend < 1) sky(m, m.previous, t, 1 - blend, reduced)
+    sky(m, m.level, t, blend, reduced)
+    if (m.approaching && !m.defeatTime) entrance(m, reduced ? 0 : t)
+    if (m.previous?.stage === 'Boss' && !m.boss && m.age < 1.5 && !reduced) {
+      const f = m.age / 1.5
+      ctx.save()
+      ctx.globalAlpha = 1 - f
+      disc(m.width / 2, m.height * 0.3, f * m.width, f * m.width, null, m.previous.color, 2)
+      ctx.restore()
+    }
+  }
+  function sky(m, level, t, alpha, reduced) {
+    const { color, galaxy, foe } = level
+    const { width: w, height: h } = m
     const x = galaxy % 2 ? w * 0.84 : w * 0.16,
       y = h * (0.24 + 0.12 * (galaxy % 4))
-    const disco = m.boss && foe === 'Disco Duck'
-    glow(x, y, 180, color, disco ? 0.19 + 0.08 * sin(t * 12.67) : 0.14)
-    glow(w - x, h - y, 130, color, 0.08)
+    const disco = !reduced && m.boss && foe === 'Disco Duck'
+    glow(x, y, 180, color, alpha * (disco ? 0.19 + 0.08 * sin(t * 12.67) : 0.14))
+    glow(w - x, h - y, 130, color, 0.08 * alpha)
     if (!galaxy) return
     ctx.save()
-    ctx.globalAlpha = 0.13
+    ctx.globalAlpha = 0.13 * alpha
     place(x, y, 1, galaxy * 0.56, () => {
       const r = 20 + (galaxy % 3) * 7
       orb(0, 0, r, color)
@@ -93,6 +107,40 @@ export function createRenderer(canvas) {
         for (let i = 0; i < 6; i++) stroke(-r + i * 3, r + i * 3, r, r + i * 3, color, 0.65)
     })
     ctx.restore()
+  }
+
+  function entrance(m, t) {
+    const { foe, color } = m.level
+    const f = 1 - (m.level.duration - m.age) / 3
+    const x = m.width / 2,
+      y = 16 + f * 36
+    ctx.save()
+    ctx.globalAlpha = 0.7 * min(1, f * 3, (1 - f) * 4)
+    glow(x, y, 85, color, 0.65)
+    if (foe === 'Disco Duck') {
+      for (let i = -2; i <= 2; i++)
+        stroke(x, 0, x + i * m.span * 0.22, m.height, i % 2 ? '#41dcff44' : '#fe71ed44', 7)
+    } else if (foe === 'Cosmic Egg') {
+      stamp(g.egg, x, y, 5)
+      for (let i = 0; i < 16; i++) {
+        const a = i * 2.4,
+          r = 22 + (1 - f) * (50 + i * 6)
+        orb(x + cos(a) * r, y + sin(a) * r, 2, gold)
+      }
+    } else
+      for (const side of [-1, 1]) {
+        const offset = side * (25 + (1 - f) * m.span * 0.36)
+        if (foe === 'Mecha Duck')
+          for (let j = 0; j < 3; j++) box(x + offset - 8, y + j * 10, 16, 8, j === 1 ? '#ff5368' : '#afbada')
+        if (foe === 'Duckmother') {
+          disc(x, y + 15, 45, 11, '#905078', gold, 2)
+          stamp(g.egg, x + side * 14, y, 3)
+        }
+        if (foe === 'King Quack')
+          for (let j = 0; j < 3; j++) stamp(g.scout, x + side * (20 + f * 36 + j * 19), y + j * 10, 0.3)
+      }
+    ctx.restore()
+    label(foe.toUpperCase(), x, 37, gold)
   }
   function boss(m, e, t) {
     const { foe, color } = m.level
@@ -109,11 +157,6 @@ export function createRenderer(canvas) {
     stamp(foe === 'Duckmother' ? g.scout : g.duck, e.x, e.y, 1, 0.08 * sin(t * 3))
     place(e.x, e.y, 1, 0, () => {
       if (foe === 'Mecha Duck') {
-        for (const d of [-1, 1]) {
-          box(d * 39 - 7, -11, 14, 30, ink)
-          box(d * 39 - 6, -10, 12, 23, '#919caf')
-          box(d * 39 - 4, 9, 8, 7, '#ff5933')
-        }
         box(-23, -10, 46, 12, ink)
         box(-20, -6, 40, 4, '#ff5136')
         glow(sin(t * 4) * 17, -4, 8, '#ff231e')
@@ -139,7 +182,22 @@ export function createRenderer(canvas) {
     if (e.y < -50) return
     const { kind, x, y } = e
     if (kind === 'Boss') boss(m, e, t)
-    else if (kind === 'Rock') {
+    else if (kind === 'Mine') {
+      orb(x, y, 7, '#941449', '#ffb04c', 1.5)
+      orb(x, y, 8 + min(1, e.cool / 2) * 10, null, '#ff6655', 1)
+      label('!', x, y - 3, white)
+    } else if (kind === 'Part') {
+      const c = [gold, '#ff6458', '#ffa9d9', '#73faff', '#af91fe'][e.level.galaxy % 5]
+      orb(x, y, 11, ink, c, 2)
+      if (e.level.foe === 'Duckmother') {
+        stamp(g.egg, x, y, 1.5)
+        if (e.hatch !== undefined) orb(x, y, 10 + e.hatch * 12, null, gold, 1.3)
+      } else if (e.level.foe === 'Mecha Duck') box(x - 5, y - 7, 10, 14, c)
+      else if (e.level.foe === 'King Quack')
+        g.shape([x - 7, y - 4, x - 3, y, x, y - 6, x + 3, y, x + 7, y - 4, x + 5, y + 5, x - 5, y + 5], c)
+      else orb(x, y, 5, c, white)
+      box(x - 9, y + 13, (18 * e.hp) / e.max, 2, c)
+    } else if (kind === 'Rock') {
       place(x, y, 1, t * 1.3 + e.id, () => {
         const meteor = e.level.stage === 'Meteors'
         if (meteor) glow(0, 0, 21, '#ff6826', 0.72)
@@ -153,6 +211,27 @@ export function createRenderer(canvas) {
         orb(4, 4, 2.7, '#352946')
       })
     } else {
+      if (e.marked && !m.missedMark) orb(x, y, 17, null, '#6cffab', 1.3)
+      if (e.dive >= 0 && e.dive < 0.63) stroke(x, y, e.target, m.height, '#ff715966')
+      if (kind === 'Sniper' && e.cool < 0.95)
+        stroke(x, y, e.target, m.bottom, e.cool < 0.55 ? '#ff675a' : '#ffe19b77', 1)
+      if (kind === 'Banker' && e.cool < 0.9) {
+        const edge = x < m.width / 2 ? 5 : m.width - 5
+        const turn = y + Math.abs(x - edge) / Math.tan(0.84)
+        stroke(x, y, edge, turn, '#ffae79aa')
+        stroke(edge, turn, x, 2 * turn - y, '#ffae79aa')
+      }
+      if (kind === 'Conductor')
+        for (const a of m.enemies) if (e.links?.includes(a.id)) stroke(x, y, a.x, a.y, '#ffcc57', 1.4)
+      if (kind === 'Decoy') {
+        ctx.save()
+        ctx.globalAlpha = 0.47
+        for (const d of [-1, 1]) stamp(g.scout, x + d * 30, y, 0.3)
+        ctx.restore()
+        disc(x, y + 12, 11, 2, ink)
+      }
+      if ((kind === 'Ninja' || kind === 'Decoy') && e.cool < 0.65)
+        orb(m.width / 2 + (e.lane >= 0 ? -0.3 : 0.3) * m.span, y, 12, null, '#d390ff', 1.5)
       const fear = m.pilot.gun === 15 && kind !== 'Gold'
       if (kind === 'Gold') glow(x, y, 21, gold, 0.78)
       if (e.dive >= 0 && e.dive < 0.63) {
@@ -166,6 +245,30 @@ export function createRenderer(canvas) {
         kind === 'Chick' ? 0.2 : kind === 'Mother' ? 0.37 : 0.32,
         e.dive >= 0 ? 0.22 * sin(8 * t) : 0.07 * sin(t * 3 + e.id)
       )
+      if (kind === 'Guard' || kind === 'Relay') {
+        box(x - 11, y - 11, 22, 4, '#47dcff')
+        if (kind === 'Relay') orb(x, y - 12, 4, gold)
+      }
+      if (shielded(m, e)) disc(x, y + 6, 16, 10, null, '#43eeff', 2)
+      if (kind === 'Sniper') {
+        orb(x + 6, y, 6, ink, '#ff634e', 2)
+        orb(x + 6, y, 2, white)
+      }
+      if (kind === 'Conductor') {
+        stroke(x + 8, y, x + 15, y - 16, gold, 2)
+        orb(x + 15, y - 16, 3, white)
+      }
+      if (kind === 'Miner') for (const d of [-1, 1]) orb(x + d * 10, y + 6, 5, '#941449', '#ffb04c', 1.5)
+      if (kind === 'Banker') {
+        const d = x < m.width / 2 ? -1 : 1
+        stroke(x + d * 6, y, x + d * 15, y + 6, '#ffab62', 5)
+      }
+      if (kind === 'Mother') box(x - 9, y - 19, 18 * min(1, max(0, e.cool / 2)), 2, '#ffacd3')
+      if (e.cargo) {
+        box(x - 9, y - 22, 18, 12, colors[e.cargo])
+        label(weaponSymbols[e.cargo], x, y - 20, ink, 1, 'center', null)
+        if (m.enemies.some((a) => a.kind === 'Armor' && a.links?.includes(e.id))) orb(x, y, 16, null, gold, 2)
+      }
       if (kind === 'Armor') {
         box(x - 11, y - 7, 22, 3, '#bacce4')
         box(x - 8, y - 10, 16, 3, '#6b819d')
@@ -252,12 +355,77 @@ export function createRenderer(canvas) {
     })
     ctx.globalAlpha = 1
   }
+  function popups(m) {
+    if (!m.points.length) return
+    const occupied = m.drops.map((d) => ({ x: d.x, y: d.y - 4, pad: 14 }))
+    for (const e of m.enemies) {
+      if (e.cargo || e.dive >= 0 || e.kind === 'Medic' || e.kind === 'Mine')
+        occupied.push({ x: e.x, y: e.y - (e.kind === 'Mine' ? 3 : e.kind === 'Medic' ? 14 : 20), pad: 12 })
+    }
+    const top = m.bannerTime || m.approaching ? 78 : 42
+    const bottom = m.height - 44
+    for (const p of m.points) {
+      const pad = Math.ceil(g.labelWidth(p.label) / 2) + 4
+      const x = max(pad, min(m.width - pad, p.x))
+      const origin = max(top, min(bottom, p.y))
+      // Resolve after edge clamping and on every frame, including after a resize.
+      for (let i = 0; i <= 2 * Math.ceil((bottom - top) / 14); i++) {
+        const y = origin + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 14
+        if (y < top || y > bottom) continue
+        if (Math.abs(x - m.p.x) < pad + 17 && Math.abs(y + 4 - m.p.y) < 23) continue
+        if (occupied.some((b) => Math.abs(b.x - x) < pad + b.pad && Math.abs(b.y - y) < 13)) continue
+        occupied.push({ x, y, pad })
+        ctx.globalAlpha = min(1, p.life * 4)
+        label(p.label, x, y, p.color)
+        break
+      }
+    }
+  }
+  function defeat(m, reduced) {
+    const t = m.defeatTime,
+      x = m.p.x,
+      y = m.p.y
+    ctx.save()
+    if (t < 0.65 && !reduced) {
+      ctx.globalAlpha = max(0, 1 - t / 0.65)
+      glow(x, y, 42, '#ff8427', 0.95)
+      orb(x, y, 6 + 72 * t, null, gold, 2)
+      for (let i = 0; i < 10; i++) {
+        const a = i * 2.4,
+          r = (60 + i * 7) * t
+        place(x + cos(a) * r, y + sin(a) * r + 80 * t * t, 1, a + 8 * t, () => {
+          box(-3, -1, 6, 3, i % 2 ? '#65dcff' : white)
+          box(-4, -1, 2, 3, '#ff6a42')
+        })
+      }
+    }
+    const laugh = t - 0.56
+    if (laugh >= 0 && m.state !== 'dead') {
+      ctx.globalAlpha = min(1, laugh * 7, (1.85 - t) * 4)
+      box(0, 0, m.width, m.height, '#080723aa')
+      const beat = reduced ? 0 : max(0, sin((laugh * PI) / 0.24)) ** 2
+      const cx = m.width / 2,
+        cy = m.height / 2 - beat * 6
+      stamp(g.buddy, cx, cy, 1.04 + beat * 0.06, reduced ? 0 : 0.1 * sin((laugh * PI) / 0.24))
+      for (const side of [-1, 1]) {
+        label('HA!', cx + side * 58, cy - 14 + side * 7, gold, 1.6)
+      }
+    }
+    ctx.restore()
+  }
   function battle(m, reduced, fraction = 1) {
     const { width: w, height: h, pilot: a } = m,
-      t = a.time
+      t = a.time + m.defeatTime
     backdrop(m, t, reduced)
     ctx.save()
     if (m.shake && !reduced) ctx.translate(sin(t * 90) * m.shake * 3, cos(t * 122) * m.shake * 3)
+    if (m.boss && m.level.foe === 'Disco Duck' && m.beams.length) {
+      for (const b of m.beams) {
+        const x = b.x + (m.bottom - 30) * Math.tan(b.angle)
+        for (let i = 8; i < w; i += 16)
+          box(i - 6, m.bottom - 12, 12, 3, Math.abs(i - x) < 30 ? '#ff5962' : '#44dbcc')
+      }
+    }
     for (const b of m.beams) {
       const x = b.x + (h - 30) * Math.tan(b.angle),
         live = b.age > 0.9
@@ -293,12 +461,8 @@ export function createRenderer(canvas) {
     ctx.globalAlpha = 1
     const ship = sample(m.p, fraction)
     if (m.ring > 0 && !reduced) disc(ship.x, ship.y, (0.62 - m.ring) * w, (0.62 - m.ring) * w, null, gold, 1)
-    craft(m, t, ship)
-    for (const p of m.points) {
-      ctx.globalAlpha = min(1, p.life * 4)
-      const pad = p.label.length * 3.1 + 4
-      label(p.label, max(pad, min(w - pad, p.x)), max(31, p.y), p.color)
-    }
+    if (!m.defeatTime) craft(m, t, ship)
+    popups(m)
     ctx.restore()
     for (const egg of m.eggs) {
       const b = sample(egg, fraction)
@@ -316,6 +480,7 @@ export function createRenderer(canvas) {
       box(0, 0, w, h, '#ff365a')
       ctx.globalAlpha = 1
     }
+    if (m.defeatTime) return defeat(m, reduced)
     if (m.freeze) box(0, h - 2, (w * m.freeze) / 5, 2, '#80fcff')
     if (m.magnet) box(0, h - (m.freeze ? 4 : 2), (w * m.magnet) / magnetDuration, 2, colors.Magnet)
   }

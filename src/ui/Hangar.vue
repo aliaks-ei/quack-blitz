@@ -158,7 +158,7 @@ function cancelConfirmation(event: KeyboardEvent) {
       </template>
       <template v-if="tab === 2">
         <h3 class="daily">{{ galaxies[utcDay() % galaxies.length][0] }}</h3>
-        <p>Six waves in the Comet. Same seed all day, refreshed at midnight UTC.</p>
+        <p>Six waves in the Comet. Hunt couriers on waves 2 and 5. Same seed all day, refreshed at midnight UTC.</p>
         <b class="accent">Today’s best · {{ profile.dailyDate === utcDay() ? profile.dailyScore : 0 }}</b>
         <p>Your campaign stays saved.</p>
       </template>

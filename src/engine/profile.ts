@@ -19,6 +19,7 @@ export function save(key: string, value: string) {
 export function createProfile() {
   return {
     version: 2,
+    medals: 0,
     ship: 0,
     skin: 0,
     trail: 0,
@@ -74,6 +75,8 @@ const checkpointKeys = Object.keys(fresh(createProfile())) as (keyof Checkpoint)
 function validCheckpoint(c: unknown): c is Checkpoint {
   return (
     exactKeys(c, checkpointKeys) &&
+    count(c.recovery, 2) &&
+    count(c.couriers, 3) &&
     loadout(c) &&
     count(c.wave, lastWave) &&
     c.wave >= 1 &&
@@ -97,6 +100,7 @@ function validProfile(p: unknown): p is Profile {
   return (
     exactKeys(p, profileKeys) &&
     p.version === 2 &&
+    count(p.medals, 7) &&
     loadout(p) &&
     count(p.unlocked, galaxies.length - 1) &&
     count(p.ship) &&
@@ -123,12 +127,23 @@ function validSettings(s: unknown): s is Settings {
 }
 
 // Keep the v2 career fields at the top level. A single write commits an entire restore.
+// Enrich only absent fields in pre-mastery saves. Still validate every supplied value.
+function upgrade(p: unknown) {
+  if (!p || typeof p !== 'object' || !('version' in p) || p.version !== 2) return
+  if (!Object.hasOwn(p, 'medals')) Object.assign(p, { medals: 0 })
+  const c = 'checkpoint' in p ? p.checkpoint : null
+  if (c && typeof c === 'object') {
+    if (!Object.hasOwn(c, 'recovery')) Object.assign(c, { recovery: 0 })
+    if (!Object.hasOwn(c, 'couriers')) Object.assign(c, { couriers: 0 })
+  }
+}
 export function readCareer(raw: string | null): SaveData {
   const profile = createProfile()
   const best = Number(load('best'))
   if (count(best)) profile.best = best
   try {
     const { settings, ...p } = JSON.parse(raw || '{}')
+    upgrade(p)
     if (!validCheckpoint(p.checkpoint)) p.checkpoint = null
     if (validProfile(p)) {
       if (validSettings(settings)) return { profile: p, settings }
@@ -169,6 +184,7 @@ export function decodeBackup(text: string): SaveData {
   )
     throw new Error('Choose a Quackvasion save file.')
   if (data.version !== 1) throw new Error('This game cannot read that save version.')
+  upgrade(data.profile)
   if (!validProfile(data.profile) || !validSettings(data.settings))
     throw new Error('This save is damaged or incomplete. Try a different file.')
   return { profile: data.profile, settings: data.settings }
@@ -176,11 +192,14 @@ export function decodeBackup(text: string): SaveData {
 export function awards(p: Profile) {
   return [
     ['First flight', p.kills > 0, 'Down a duck'],
-    ['No scratches', p.perfect >= 1, 'Finish a wave unharmed'],
+    ['No scratches', p.perfect >= 1, 'Finish a combat wave without a hit'],
     ['Close call', p.near >= 10, 'Dodge 10 eggs by a whisker'],
     ['Full spread', p.maxGun, 'Reach 15× firepower'],
     ['Crown collector', p.bosses >= 5, 'Beat 5 bosses'],
     ['Daily ace', p.dailyWon, 'Win a daily run'],
+    ['Courier ace', !!(p.medals & 1), 'Intercept three couriers in one galaxy'],
+    ['On beat', !!(p.medals & 2), 'Beat Disco Duck without a hit'],
+    ['Steady hand', !!(p.medals & 4), 'Clear a final boss phase without hits or Blitz'],
     ['Star pilot', p.highest === lastWave, 'Clear all 120 waves']
   ] as const
 }
