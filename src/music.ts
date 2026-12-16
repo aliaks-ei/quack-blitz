@@ -10,7 +10,8 @@ export function battleTrack(galaxy: number, isBoss: boolean) {
   return isBoss ? boss : galaxies[galaxy]
 }
 
-// Keep only the current decoded track. A paused game resumes at the same sample.
+// Only the pre-boss wave preloads an additional track. Pausing resumes
+// at the same sample without restarting a pending transition.
 export function createPlayer(context: AudioContext) {
   const volume = context.createGain()
   volume.connect(context.destination)
@@ -47,7 +48,16 @@ export function createPlayer(context: AudioContext) {
     playing = { source, fade, start: now - offset }
   }
 
-  return async function update(track: string | null, level: number) {
+  async function decode(track: string, signal?: AbortSignal) {
+    const response = await fetch(track, { signal })
+    if (!response.ok) throw new Error('Music unavailable')
+    return context.decodeAudioData(await response.arrayBuffer())
+  }
+  let pending: Promise<AudioBuffer | undefined> | undefined
+  function prepareBoss() {
+    pending ??= decode(boss).catch(() => undefined)
+  }
+  async function update(track: string | null, level: number) {
     volume.gain.setTargetAtTime(level / 100, context.currentTime, 0.015)
     if (track && track === current && (buffer || loading)) {
       play()
@@ -60,14 +70,15 @@ export function createPlayer(context: AudioContext) {
       return
     }
     current = track
+    if (track === menu) pending = undefined
     buffer = undefined
     offset = 0
     const request = new AbortController()
     loading = request
     try {
-      const response = await fetch(track, { signal: request.signal })
-      if (!response.ok) throw new Error('Music unavailable')
-      const decoded = await context.decodeAudioData(await response.arrayBuffer())
+      const prepared = track === boss ? pending : undefined
+      if (prepared) pending = undefined
+      const decoded = (await prepared) ?? (await decode(track, request.signal))
       if (request.signal.aborted) return
       stop(1.6)
       offset = 0
@@ -79,4 +90,5 @@ export function createPlayer(context: AudioContext) {
       if (loading === request) loading = undefined
     }
   }
+  return Object.assign(update, { prepareBoss })
 }

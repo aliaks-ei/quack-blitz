@@ -18,7 +18,7 @@ export function save(key: string, value: string) {
 }
 export function createProfile() {
   return {
-    version: 2,
+    version: 3,
     medals: 0,
     ship: 0,
     skin: 0,
@@ -87,7 +87,7 @@ function validCheckpoint(c: unknown): c is Checkpoint {
     count(c.lives, 5) &&
     c.lives >= 1 &&
     typeof c.shield === 'boolean' &&
-    count(c.food, 4) &&
+    typeof c.magnetUsed === 'boolean' &&
     decimal(c.charge, 100) &&
     count(c.score) &&
     count(c.perfect, lastWave) &&
@@ -99,7 +99,7 @@ function validCheckpoint(c: unknown): c is Checkpoint {
 function validProfile(p: unknown): p is Profile {
   return (
     exactKeys(p, profileKeys) &&
-    p.version === 2 &&
+    p.version === 3 &&
     count(p.medals, 7) &&
     loadout(p) &&
     count(p.unlocked, galaxies.length - 1) &&
@@ -126,7 +126,7 @@ function validSettings(s: unknown): s is Settings {
   )
 }
 
-// Keep the v2 career fields at the top level. A single write commits an entire restore.
+// Keep the career fields at the top level. A single write commits an entire restore.
 // Enrich only absent fields in pre-mastery saves. Still validate every supplied value.
 function upgrade(p: unknown) {
   if (!p || typeof p !== 'object' || !('version' in p) || p.version !== 2) return
@@ -135,7 +135,23 @@ function upgrade(p: unknown) {
   if (c && typeof c === 'object') {
     if (!Object.hasOwn(c, 'recovery')) Object.assign(c, { recovery: 0 })
     if (!Object.hasOwn(c, 'couriers')) Object.assign(c, { couriers: 0 })
+    const legacy = [...checkpointKeys.filter((k) => k !== 'magnetUsed'), 'food']
+    if (
+      !exactKeys(c, legacy) ||
+      !count(c.food, 4) ||
+      !['Shotgun', 'Plasma', 'Pulse', 'Laser', 'Homing', 'Tesla'].some((w) => w === c.weapon)
+    )
+      return
+    const { food, weapon, ...rest } = c
+    const next = {
+      ...rest,
+      magnetUsed: false,
+      weapon: weapon === 'Shotgun' ? 'Pulse' : weapon === 'Plasma' ? 'Tesla' : weapon
+    }
+    if (!validCheckpoint(next)) return
+    Object.assign(p, { checkpoint: next })
   }
+  Object.assign(p, { version: 3 })
 }
 export function readCareer(raw: string | null): SaveData {
   const profile = createProfile()
@@ -194,7 +210,7 @@ export function awards(p: Profile) {
     ['First flight', p.kills > 0, 'Down a duck'],
     ['No scratches', p.perfect >= 1, 'Finish a combat wave without a hit'],
     ['Close call', p.near >= 10, 'Dodge 10 eggs by a whisker'],
-    ['Full spread', p.maxGun, 'Reach 15× firepower'],
+    ['Full power', p.maxGun, 'Reach gun level 6'],
     ['Crown collector', p.bosses >= 5, 'Beat 5 bosses'],
     ['Daily ace', p.dailyWon, 'Win a daily run'],
     ['Courier ace', !!(p.medals & 1), 'Intercept three couriers in one galaxy'],

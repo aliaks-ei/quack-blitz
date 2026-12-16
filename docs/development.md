@@ -11,14 +11,16 @@ npm run simulate
 npm run simulate -- 240
 ```
 
-The Vite build first type-checks Vue and TypeScript, then writes the web game to `dist/`. Music loads on demand from `dist/music/`. The build embeds all six tracks in the standalone `index.html` at the project root. Edit source files under `src/`. The root HTML is generated.
+The Vite build first type-checks Vue and TypeScript, then writes the web game to `dist/`. Music loads on demand from `dist/music/`. The build embeds all six tracks and 18 muted guide videos with their posters in the standalone `index.html` at the project root. Edit source files under `src/`. The root HTML is generated.
 
 ## Layout
 
 | Location | Responsibility |
 | --- | --- |
 | `src/engine/content.ts` | Campaign, unlocks, gear and save shape |
-| `src/engine/director.ts` | Seeded formations, hazards, enemy movement and boss patterns |
+| `src/engine/director.ts` | Seeded formations, hazards and enemy movement |
+| `src/engine/combat.ts` | Swept contacts, weapon and incoming attack rules |
+| `src/engine/finales.ts` | Galaxy attacks, modules and phase gates |
 | `src/engine/mission.ts` | Pure fixed-step combat, scoring, pickups and checkpoints |
 | `src/engine/profile.ts` | Local progress, validation and achievements |
 | `src/graphics/` | Reusable procedural art, cached backgrounds and battle rendering |
@@ -56,4 +58,13 @@ GitHub Actions runs tests separately. To check a release, open the Quackvasion W
 
 Run `npx playwright-core install chromium` and install ffmpeg and ImageMagick. Then run `npm run media` from the repository root. Use macOS to match the fonts in the committed images.
 
-The script builds a temporary copy in `docs/media/raw/build/` and hides the score, wave details and other labels for the screenshots and GIF. It leaves the playable `index.html` alone. GitHub's social preview uses `docs/media/social-preview.png`. Upload it in the repository settings when the artwork changes.
+The script builds a temporary copy in `docs/media/raw/build/` and hides the score, wave details and other labels for the screenshots and GIF. It leaves the playable `index.html` alone. The production build copies the social card to `dist/social-preview.png` for Open Graph and Twitter. GitHub's social preview uses `docs/media/social-preview.png`. Upload it in the repository settings when the artwork changes.
+
+
+## Guide recordings
+
+Run `npm run previews` with FFmpeg (libvpx-vp9) and Playwright Chromium installed. The recorder steps the same simulation and renderer at 60 Hz and encodes every third frame. To regenerate individual demonstrations use `npm run previews -- Wisp "Power Up"`. The web version loads the selected clip on demand. The downloadable version reads the selected embedded clip. Rebuild after recording.
+
+Profiles use `quackblitz.career.v3`. On first use the game reads the previous `quackblitz.career` record if present. Older tabs keep writing their original key. A v2 backup still imports through the Save data panel.
+
+Run `npm run simulate -- 480 --bosses` or `npm run simulate -- 240 --bosses` for the level-one Pulse practice pass. It starts a fresh Comet at each galaxy finale and never activates Blitz.

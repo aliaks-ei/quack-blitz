@@ -80,7 +80,14 @@ export async function checkBackups(page, click, btn, career, snap, phone) {
   })
   Object.assign(other.profile.checkpoint, { wave: 38, weapon: 'Tesla', gun: 12, charge: 12.48 })
   Object.assign(other.settings, { modern: false, audio: true, soundtrack: true, reduced: false })
-  const incoming = Buffer.from(JSON.stringify(other))
+  // Import a real legacy checkpoint through the file picker. Expected data
+  // below stays in the current shape, including one-heart continues.
+  Object.assign(other.profile.checkpoint, { lives: 1, magnetUsed: false })
+  const legacy = structuredClone(other)
+  legacy.profile.version = 2
+  delete legacy.profile.checkpoint.magnetUsed
+  Object.assign(legacy.profile.checkpoint, { food: 4, weapon: 'Plasma' })
+  const incoming = Buffer.from(JSON.stringify(legacy))
   await upload(incoming)
   await btn('Replace save').waitFor()
   assert.match(await page.getByRole('dialog').innerText(), /paused run/)
@@ -132,7 +139,7 @@ export async function checkBackups(page, click, btn, career, snap, phone) {
     .locator('.wave strong')
     .filter({ hasText: /^Wave 38$/i })
     .waitFor()
-  assert.match(await page.locator('footer').innerText(), /12× Tesla/i)
+  assert.match(await page.locator('footer').innerText(), /Tesla · Lv 5/i)
   await click('Pause')
   await click('Settings')
   await click('Save data')
@@ -146,7 +153,7 @@ export async function checkBackups(page, click, btn, career, snap, phone) {
 
 export async function checkTabs(page, click, btn, career, url) {
   // Start with two idle tabs and no checkpoint, just like the original failure.
-  await page.evaluate(() => localStorage.removeItem('quackblitz.career'))
+  await page.evaluate(() => localStorage.removeItem('quackblitz.career.v3'))
   await page.reload()
   await btn('Play').waitFor()
   const other = await page.context().newPage()
@@ -187,7 +194,7 @@ export async function checkTabs(page, click, btn, career, url) {
   const latest = await career()
   latest.kills += 10
   await page.evaluate((next) => {
-    localStorage.setItem('quackblitz.career', JSON.stringify(next))
+    localStorage.setItem('quackblitz.career.v3', JSON.stringify(next))
     window.dispatchEvent(new Event('pagehide'))
   }, latest)
   await btn('Continue').waitFor()

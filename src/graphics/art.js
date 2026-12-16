@@ -40,7 +40,16 @@ export function createArt(board) {
     for (let i = 0; i <= n; i++) box(x + ((u - x) * i) / n, y + ((v - y) * i) / n, r, r, c)
   }
   function shape(points, c) {
-    // Scan lines keep diagonals crisp even on high DPI displays.
+    if (modern && pen === ctx) {
+      pen.beginPath()
+      pen.moveTo(points[0], points[1])
+      for (let i = 2; i < points.length; i += 2) pen.lineTo(points[i], points[i + 1])
+      pen.closePath()
+      pen.fillStyle = c
+      pen.fill()
+      return
+    }
+    // Only the pixel atlas and Pixel mode use integer scan lines.
     const ys = points.filter((_, i) => i % 2)
     for (let y = min(...ys); y < max(...ys); y++) {
       const hits = []
@@ -632,11 +641,12 @@ ddd....dddvbwr
       }
     })
   }
-  let W, H, C, homeSky, spaceSky, stars
+  let W, H, C, homeSky, spaceSky, stars, skyGalaxy
   function prepareSky() {
     const density = board.width / W
     homeSky = modern ? hdSky(true, density) : skyArt(W, H, true)
-    spaceSky = modern ? hdSky(false, density) : skyArt(W, H, false)
+    spaceSky = modern ? null : skyArt(W, H, false)
+    skyGalaxy = undefined
     const rand = seeded(38)
     stars = Array.from({ length: round((W * H) / 512) }, (_, i) => ({
       x: rand() * W,
@@ -666,8 +676,16 @@ ddd....dddvbwr
     box(x, y, 1, 1, '#e1f4ff')
     pen.globalAlpha = 1
   }
-  function background(time, home) {
-    if (modern) return hdBackground(time, home)
+  function background(time, home, level, light) {
+    if (modern) {
+      // Bake the two full-screen glows into the sky once per galaxy.
+      // Fades and Disco's pulsing lights still use a neutral sky.
+      if (!home && (!spaceSky || skyGalaxy !== level?.galaxy)) {
+        skyGalaxy = level?.galaxy
+        spaceSky = hdSky(false, board.width / W, level, light)
+      }
+      return hdBackground(time, home)
+    }
     pen.drawImage(home ? homeSky : spaceSky, 0, 0)
     for (const a of stars) {
       const { x, s, t, c, r } = a,
@@ -742,8 +760,7 @@ ddd....dddvbwr
       if (r > 0) sparkle(C + x, top + y, r)
     }
     const py = H - 38 + sin(time * 2.7) * 1.5
-    glow(C, py + 18, 36, '#2083ff', 0.7)
-    drawShip(C, py, 1.56, time)
+    return { x: C, y: py }
   }
 
   const illustrations = new Map()
@@ -1067,8 +1084,7 @@ ddd....dddvbwr
     word('QUACK', 5, true)
     word('VASION', 44, false)
   }
-  function prepareIllustrations() {
-    if (illustrations.size) return
+  function prepareIllustrations(density = 1) {
     for (const [img, paint] of [
       [duck, () => pilot('angry', '#ff42da')],
       [buddy, () => pilot('happy', '#00e8ff')],
@@ -1079,8 +1095,14 @@ ddd....dddvbwr
       [trophy, hdCup],
       [pad, hdPad],
       [logo, titleArt]
-    ])
-      illustrations.set(img, hdSprite(img.width, img.height, img.width > 40 ? 6 : 10, paint))
+    ]) {
+      // The title, large duck and warning egg are displayed far above
+      // their source pixel sizes. Grow each atlas entry only when needed.
+      const peak = img === egg ? 5 : img === buddy ? 1.12 : 1
+      const scale = Math.max(img.width > 40 ? 6 : 10, Math.ceil(density * peak))
+      if ((illustrations.get(img)?.width ?? 0) < img.width * scale)
+        illustrations.set(img, hdSprite(img.width, img.height, scale, paint))
+    }
   }
   function lightStar(x, y, r) {
     place(x, y, r, 0, () => vector('M0 -1 Q.1 -.08 .8 0 Q.1 .08 0 1 Q-.1 .08 -.8 0 Q-.1 -.08 0 -1', '#fff'))
@@ -1127,7 +1149,7 @@ ddd....dddvbwr
       if (ring) rings(true)
     })
   }
-  function hdSky(menu, scale) {
+  function hdSky(menu, scale, level, light) {
     const rand = seeded(901)
     return hdSprite(W, H, scale, () => {
       pen.fillStyle = menu
@@ -1159,7 +1181,10 @@ ddd....dddvbwr
         if (menu && i % 48 === 0) lightStar(x, y, 1 + rand() * 1.7)
       }
       pen.globalAlpha = 1
-      if (!menu) return
+      if (!menu) {
+        if (level) light(level, W, H)
+        return
+      }
       const s = clamp((W - 170) / 280, 0.41, 1.25)
       hdPlanet(W * (W > 375 ? 0.126 : 0.066), H * (W > 335 ? 0.44 : 0.21), 29 * s, true)
       hdPlanet(
@@ -1223,12 +1248,15 @@ ddd....dddvbwr
     H = h
     C = Math.floor(W / 2)
     modern = hd
-    const scale = hd ? Math.max(1, Math.min(density, Math.sqrt(4700000 / (W * H)))) : 1
+    const scale = hd ? Math.max(1, Math.min(density, Math.sqrt(16777216 / (W * H)))) : 1
     board.width = round(W * scale)
     board.height = round(H * scale)
     board.style.imageRendering = modern ? 'auto' : 'pixelated'
     ctx.setTransform(board.width / W, 0, 0, board.height / H, 0, 0)
     ctx.imageSmoothingEnabled = modern
+    // The sprites are already rasterized at display density. Use the canvas
+    // bilinear filter for moving layers, including screen-size glows.
+    if (modern) prepareIllustrations(scale)
     ctx.lineCap = ctx.lineJoin = 'round'
     prepareSky()
   }

@@ -4,16 +4,19 @@ import {
   colors,
   guns,
   lastWave,
-  magnetDuration,
+  durations,
+  milestone,
   tips,
   weapons,
   type Checkpoint,
   type Drop,
-  type Weapon,
   type Level
 } from './content'
 import {
-  approach,
+  sweep,
+  type Impact,
+  type Cause,
+  type Entity,
   targetable,
   compact,
   distance,
@@ -28,26 +31,11 @@ import {
   type Input,
   type Beam
 } from './entities'
-import { direct, moveEnemy, shielded } from './director'
+import { direct, moveEnemy } from './director'
+import { fire, moveShot, incoming, beamX } from './combat'
+import { gate, guarded, partBroken, force } from './finales'
 
 const { max, min, hypot, cos, sin, abs } = Math
-const fireDelay: Record<Weapon, number> = {
-  Pulse: 0.145,
-  Laser: 0.165,
-  Plasma: 0.23,
-  Homing: 0.24,
-  Tesla: 0.19,
-  Shotgun: 0.41
-}
-const powerUps: Exclude<Drop, 'Lucky'>[] = [
-  'Triple',
-  'Shield',
-  'Magnet',
-  'Freeze',
-  'Wingmen',
-  'Vortex',
-  'Drumstick'
-]
 export const STEP = 1 / 60
 
 // Simulation time, randomness and input are independent of Vue and the display refresh rate.
@@ -84,8 +72,11 @@ export class Mission {
   killCharge = 0
   routes = [0, 0, 0]
   previous?: Level
+  get beforeBoss() {
+    return !this.boss && this.level.local === (this.pilot.day ? 5 : 11)
+  }
   get approaching() {
-    return !this.boss && this.level.local === (this.pilot.day ? 5 : 11) && this.level.duration - this.age <= 3
+    return this.beforeBoss && this.level.duration - this.age <= 3
   }
   combo = 0
   chain = 0
@@ -103,7 +94,108 @@ export class Mission {
   sub = ''
   bannerTime = 0
   slow = 0
-  vortex = 0
+  bubble = 0
+  boost = 0
+  halo = 0
+  sparks = 0
+  hold = 0
+  lane = 0
+  bank = 1
+  blink = 0
+  glide = 0
+  direction = 0
+  cooldown = 0
+  flare = 0
+  muzzle = 0
+  restored = 0
+  tickId = 0
+  impacts: Impact[] = []
+  pending: Loot[] = []
+  lastPilot = { x: 0, y: 0 }
+  ghost = { x: 0, y: 0 }
+  origin = { x: 0, y: 0 }
+  copies: Hazard[] = []
+  echoes: Beam[] = []
+  lit = false
+  window = 0
+  locked = 0
+  warn = 0
+  gap = 0
+  previousGap = 0
+  polarity = 1
+  beat = 0
+  trace?: (event: 'born' | 'end', entity: Entity) => void
+  onMagnet: () => void = () => {}
+  get timers() {
+    return {
+      Shield: Number(this.pilot.shield),
+      Wingmen: this.wing,
+      Freeze: this.freeze,
+      Bubble: this.bubble,
+      Afterburner: this.boost,
+      Magnet: this.magnet
+    }
+  }
+  get tier() {
+    return guns.indexOf(this.pilot.gun) + 1
+  }
+  get haloReady() {
+    return this.pilot.ship === 1 && !this.halo
+  }
+  get radius() {
+    return (
+      hypot(max(this.origin.x, this.width - this.origin.x), max(this.origin.y, this.height - this.origin.y)) *
+      (1 - this.ring / 0.62)
+    )
+  }
+  track(e: Entity) {
+    if (e.wave !== undefined) return
+    e.id ??= ++this.serial
+    e.wave = this.pilot.wave
+    e.source ??= 'arena'
+    this.trace?.('born', e)
+  }
+  end(e: Entity, reason: Entity['end']) {
+    e.end = reason
+    this.trace?.('end', e)
+  }
+  impact(
+    source: number,
+    target: number,
+    kind: Impact['kind'],
+    at: Point,
+    v: Point,
+    outcome: Impact['outcome'],
+    damage: number
+  ) {
+    const norm = hypot(v.x, v.y) || 1
+    this.impacts.push({
+      source,
+      target,
+      kind,
+      x: at.x,
+      y: at.y,
+      dx: v.x / norm,
+      dy: v.y / norm,
+      outcome,
+      damage,
+      tick: this.tickId,
+      life: 0.16
+    })
+  }
+  award(n: number) {
+    const a = this.pilot
+    if (!a.lives || this.defeatTime) return
+    const earned = Math.floor((a.score + n) / milestone) - Math.floor(a.score / milestone)
+    a.score += n
+    if (earned && a.lives < 5) {
+      const gain = min(5 - a.lives, earned)
+      a.lives += gain
+      this.restored = 0.7
+      this.fx('heart')
+      this.popup(this.p, '+' + gain + (gain === 1 ? ' heart' : ' hearts'), '#ff789a')
+    }
+  }
   seed = 1
   checkpoint: Checkpoint
   fx: (name: string) => void = () => {}
@@ -115,7 +207,7 @@ export class Mission {
   ) {
     this.pilot = { ...start }
     this.checkpoint = { ...start }
-    this.p.x = width / 2
+    this.lane = this.p.x = width / 2
     this.p.y = height - 50
     this.level = levelInfo(start.wave, start.day)
     this.begin()
@@ -127,7 +219,7 @@ export class Mission {
     return this.level.stage === 'Boss'
   }
   get top() {
-    return max(153, this.height * 0.48)
+    return max(this.boss && this.level.galaxy === 9 ? min(200, this.height * 0.66) : 153, this.height * 0.48)
   }
   get bottom() {
     return this.height - 35
@@ -158,6 +250,12 @@ export class Mission {
       ...this.shots,
       ...this.eggs,
       ...this.drops,
+      ...this.pending,
+      ...this.copies,
+      ...this.impacts,
+      this.ghost,
+      this.origin,
+      this.lastPilot,
       ...this.points,
       ...this.particles
     ]) {
@@ -168,13 +266,45 @@ export class Mission {
       egg.vx *= f
       egg.vy *= h / this.height
     }
-    for (const drop of this.drops) drop.vy *= h / this.height
+    for (const drop of [...this.drops, ...this.pending]) {
+      drop.vy *= h / this.height
+      if (drop.driftY) drop.driftY *= h / this.height
+      if (drop.driftX) drop.driftX *= f
+    }
     for (const e of this.enemies) {
+      // Formation coordinates use fixed row spacing. Rejoin instead of
+      // snapping to the new row after an orientation change.
+      if (e.age > 0) e.rejoining = true
       e.target = map(e.target)
       e.spawnX = map(e.spawnX)
       e.spawnY *= h / this.height
     }
-    for (const b of this.beams) b.x = map(b.x)
+    for (const b of [...this.beams, ...this.echoes]) {
+      b.x = map(b.x)
+      if (b.y) b.y *= h / this.height
+    }
+    for (const e of this.enemies) {
+      e.prev = { x: e.x, y: e.y }
+      if (e.level.galaxy === 9 && (e.kind === 'Boss' || e.role === 'seal')) {
+        e.w *= f
+        e.h *= f
+      }
+    }
+    for (const obj of [...this.shots, ...this.drops, ...this.eggs, ...this.beams]) {
+      if (obj.prev) obj.prev = { x: obj.x, y: obj.y ?? 30 }
+    }
+    for (const b of [...this.beams, ...this.echoes]) {
+      if (b.radius) b.radius *= f
+      if (b.vx) b.vx *= f
+    }
+    for (const shot of this.shots) {
+      shot.vx *= f
+      shot.vy *= h / this.height
+      if (shot.beam) shot.beam *= h / this.height
+    }
+    this.lane = map(this.lane)
+    this.gap = map(this.gap)
+    this.previousGap = map(this.previousGap)
     this.width = w
     this.height = h
   }
@@ -187,9 +317,15 @@ export class Mission {
     this.previewRock = this.missedMark = this.sentCourier = this.utilitySent = false
     this.routes = [0, 0, 0]
     this.phaseClean = true
-    if (this.level.local === 1) a.couriers = 0
+    if (this.level.local === 1 && bonus) {
+      a.couriers = 0
+      a.magnetUsed = false
+    }
+    this.warn = this.window = this.locked = this.beat = 0
+    this.polarity = 1
+    this.previousGap = this.gap = this.width / 2
     this.seed = (a.day || 173) * 397 + a.wave * 1733
-    if ((a.ship === 1 && a.wave % 2 === 0) || this.level.local === 1 || this.boss) a.shield = true
+    if (this.level.local === 1 || this.boss) a.shield = true
     this.checkpoint = { ...a }
     this.age = this.damageTaken = this.squads = this.attack = 0
     this.phase = 1
@@ -249,23 +385,63 @@ export class Mission {
     this.shake = 0.23
     this.fx('blitz')
     this.p.immune = max(this.p.immune, 1)
-    this.pilot.score += this.eggs.length * 50
-    this.eggs.length = this.beams.length = 0
+    this.award(this.eggs.filter((e) => !e.kind || e.kind === 'egg').length * 50)
+    this.origin = { x: this.p.x, y: this.p.y }
+    for (const e of [...this.eggs, ...this.beams]) this.track(e)
+    this.copies = this.eggs.splice(0)
+    this.echoes = this.beams.splice(0)
+    this.lit = false
+    for (const b of [...this.copies, ...this.echoes]) this.end(b, 'transformed')
   }
-  damage() {
+  damage(kind: Cause = 'body', at: Point = this.p, id = 0, v: Point = { x: 0, y: 1 }) {
     const a = this.pilot
-    if (this.p.immune > 0 || this.state !== 'flying' || this.victoryTime) return
+    if (this.defeatTime || this.state !== 'flying' || this.victoryTime) return
+    if (this.p.immune > 0) {
+      if (['egg', 'bolt', 'mine', 'shard'].includes(kind)) this.impact(id, 0, kind, at, v, 'absorbed', 0)
+      return
+    }
+    const block = () => {
+      this.fx('block')
+      this.impact(id, 0, kind, at, v, 'blocked', 0)
+      this.burst(at, colors.Shield, 6)
+    }
+    if (kind === 'egg') {
+      if (this.bubble) {
+        block()
+        return
+      }
+      if (this.haloReady && at.y <= this.p.y && v.y > 0) {
+        this.halo = 8
+        this.flare = 0.24
+        block()
+        this.shots.push({
+          x: at.x,
+          y: at.y,
+          vx: 0,
+          vy: -max(350, this.height),
+          weapon: 'Pulse',
+          life: 1.6,
+          damage: 3,
+          hit: [],
+          source: 'Halo'
+        })
+        return
+      }
+    }
+    this.sparks = 0
+    if (a.ship === 1) this.halo = 8
     this.phaseClean = false
     this.hits++
     this.p.immune = 2.1
     this.shake = 0.28
     if (a.shield) {
       a.shield = false
-      this.fx('pop')
-      this.burst(this.p, colors.Shield)
+      block()
       this.popup(this.p, 'Shield lost', colors.Shield)
       return
     }
+    this.impact(id, 0, kind, at, v, a.lives === 1 ? 'destroyed' : 'damaged', 1)
+    this.fx(kind)
     this.fx('hurt')
     this.burst(this.p, '#ff5533', 24)
     this.damageTaken++
@@ -273,103 +449,132 @@ export class Mission {
     this.hurt = 0.32
     if (a.gun > 1) {
       a.gun = guns[guns.indexOf(a.gun) - 1]
-      this.popup(this.p, a.gun + 'x spread', '#ff8899')
+      this.popup(this.p, 'Lv ' + this.tier, '#ff8899')
     }
     if (--a.lives <= 0) {
+      this.stopLaser()
       this.defeatTime = STEP
       this.bannerTime = this.ring = 0
       this.points.length = 0
       this.burst(this.p, '#ffdc69', 32)
     }
   }
-  reward(): Drop {
-    const choices: Drop[] = ['Drumstick']
-    if (!this.pilot.shield && this.pilot.ship !== 1) choices.push('Shield')
-    if (!this.wing) choices.push('Wingmen')
-    if (!this.freeze) choices.push('Freeze')
-    if (!this.magnet) choices.push('Magnet')
-    if (!this.vortex) choices.push('Vortex')
-    return choices[Math.floor(this.rand() * choices.length)]
+  private stopLaser() {
+    const index = this.shots.findIndex((s) => s.weapon === 'Laser')
+    if (index < 0) return
+    this.end(this.shots.splice(index, 1)[0], 'expired')
+    this.fx('release')
   }
-  drop(x: number, y: number, type: Drop) {
-    if (this.drops.length < 24)
-      this.drops.push({ x, y, type, vy: this.height * (type === 'Star' ? 0.32 : 0.227) })
+  reward(): Drop {
+    if (
+      !this.pilot.magnetUsed &&
+      !this.magnet &&
+      !this.drops.some((d) => d.type === 'Magnet') &&
+      this.rand() < 0.04
+    ) {
+      this.pilot.magnetUsed = this.checkpoint.magnetUsed = true
+      this.onMagnet()
+      return 'Magnet'
+    }
+    const pool: [Drop, number, number | boolean][] = [
+      ['Shield', 24, this.pilot.shield],
+      ['Wingmen', 20, this.wing],
+      ['Freeze', 18, this.freeze],
+      ['Bubble', 16, this.bubble],
+      ['Afterburner', 18, this.boost]
+    ]
+    const options = pool.filter((x) => !x[2])
+    let roll = this.rand() * options.reduce((n, x) => n + x[1], 0)
+    for (const [name, weight] of options) if ((roll -= weight) < 0) return name
+    return 'Star'
+  }
+  drop(x: number, y: number, type: Drop, extra: Partial<Pick<Loot, 'route' | 'recovery' | 'source'>> = {}) {
+    const item: Loot = {
+      x,
+      y,
+      type,
+      vy: this.height * (type === 'Star' ? 0.32 : 0.227),
+      wave: this.pilot.wave,
+      id: ++this.serial,
+      source: y < 0 ? 'edge' : 'release',
+      ...extra
+    }
+    if (this.drops.length >= 24) {
+      this.pending.push(item)
+      return
+    }
+    this.trace?.('born', item)
+    this.drops.push(item)
+    return item
   }
   collect(type: Drop) {
     const a = this.pilot
-    if (type === 'Lucky') type = powerUps[Math.floor(this.rand() * powerUps.length)]
     let msg: string = type
     switch (type) {
-      case 'Triple':
+      case 'Power Up':
         if (a.gun === 15) {
-          a.score += 1000
+          this.award(1000)
           msg = '+1000'
         } else {
           a.recovery = 0
           a.gun = guns[guns.indexOf(a.gun) + 1]
-          msg = a.gun + 'x ' + a.weapon
+          msg = a.weapon + ' Lv ' + this.tier
         }
         break
       case 'Shield':
         if (a.shield) {
-          a.score += 500
+          this.award(500)
           msg = '+500'
         }
         a.shield = true
         break
       case 'Magnet':
         if (this.magnet) {
-          a.score += 500
+          this.award(500)
           msg = '+500'
-        } else this.magnet = magnetDuration
+        } else this.magnet = durations.Magnet
         break
       case 'Freeze':
-        this.freeze = 5
+        this.freeze = durations.Freeze
         break
       case 'Wingmen':
-        this.wing = 10
+        this.wing = durations.Wingmen
         break
-      case 'Vortex':
-        this.vortex = 1.7
-        this.p.immune = max(this.p.immune, 1.7)
+      case 'Bubble':
+        this.bubble = durations.Bubble
         break
-      case 'Drumstick':
-        msg = ++a.food + '/5'
-        if (a.food >= 5) {
-          a.food = 0
-          if (a.lives < 5) {
-            a.lives++
-            msg = '+1 life'
-          } else {
-            a.score += 1500
-            msg = '+1500'
-          }
-        }
+      case 'Afterburner':
+        this.boost = durations.Afterburner
         break
       case 'Star':
-        a.score += 350
+        this.award(350)
         this.charge(3)
         msg = '+350'
         break
       default:
+        if (type !== a.weapon) {
+          if (a.weapon === 'Laser') this.stopLaser()
+          if (a.weapon === 'Laser' || type === 'Laser') this.p.reload = 0
+        }
         a.weapon = type
-        msg = a.gun + 'x ' + type
+        msg = type + ' Lv ' + this.tier
     }
     this.fx('pickup')
     this.popup(this.p, msg, colors[type])
     this.burst(this.p, colors[type])
   }
-  private kill(e: Enemy) {
+  private kill(e: Enemy, at: Point) {
     const a = this.pilot
+    e.end = 'destroyed'
     a.kills++
     this.combo = this.chain ? min(5, this.combo + 1) : 1
     this.chain = 1.75
     const boss = e.kind === 'Boss'
     const pts = boss ? 5000 : e.kind === 'Gold' ? 800 : 100 * this.combo
-    a.score += pts
+    this.award(pts)
     const interrupt = ['Part', 'Mine', 'Conductor', 'Sniper', 'Mother', 'Diver'].includes(e.kind)
-    const value = (a.ship === 3 ? 1.5 : 1) * (interrupt ? 4 : 1.15)
-    const charge = min(value, max(0, (a.ship === 3 ? 105 : 78) - this.killCharge))
+    const value = interrupt ? 4 : 1.15
+    const charge = min(value, max(0, 78 - this.killCharge))
     if (!this.blitz) this.killCharge += charge
     this.charge(boss ? 25 : charge)
     this.burst(e, e.kind === 'Gold' ? '#ffcd16' : '#60edff', boss ? 85 : 9)
@@ -384,54 +589,71 @@ export class Mission {
           (e.marked ? b.marked : b.kind === 'Gold')
       )
       if (e.marked && cleared && !this.missedMark && a.gun < 15) {
-        this.drop(e.x, e.y, 'Triple')
-        this.drops[this.drops.length - 1].recovery = a.gun === 1
+        this.drop(at.x, at.y, 'Power Up', { recovery: a.gun === 1, source: String(e.id) })
       }
       if (e.cargo) {
-        this.drop(e.x, e.y, e.cargo)
+        this.drop(at.x, at.y, e.cargo)
         a.couriers = min(3, a.couriers + 1)
         if (a.couriers === 3) this.medals |= 1
       }
       if (e.kind === 'Gold' && cleared && e.level.stage === 'Golden rush' && !this.missedMark) {
-        this.drop(e.x, e.y, 'Star')
-        if (++this.routes[0] === 3) this.drop(e.x, e.y, this.reward())
+        this.drop(at.x, at.y, 'Star')
+        if (++this.routes[0] === 3) this.drop(at.x, at.y, this.reward())
       }
     }
     if (e.kind === 'Part') {
+      partBroken(this, e)
       this.popup(e, 'Disabled', '#7dffae')
       this.nextEgg = max(this.nextEgg, 0.8)
     }
     if (boss) {
       if (!this.hits && this.level.foe === 'Disco Duck') this.medals |= 2
-      if (this.phase === 3 && this.phaseClean) this.medals |= 4
+      if (this.phase === (this.level.galaxy === 9 ? 4 : 2) && this.phaseClean) this.medals |= 4
       this.p.immune = max(this.p.immune, 2)
       this.shake = 0.34
-      for (const module of this.enemies) if (module.kind === 'Part') module.hp = 0
+      for (const module of this.enemies)
+        if (module.kind === 'Part') {
+          module.hp = 0
+          module.end = 'destroyed'
+          this.burst(module, this.level.color)
+        }
       this.slow = 0.9
     }
   }
-  private hit(e: Enemy, amount: number) {
+  hit(e: Enemy, amount: number, at: Point) {
     if (e.hp <= 0) return
-    if (!e.hit && e.kind !== 'Boss') this.fx('hit')
     if (e.kind === 'Boss') {
-      const parts = this.enemies.filter((a) => a.kind === 'Part' && a.level === e.level && a.hp > 0).length
-      // An exposed core rewards precision. Reduce the advantage of huge spreads.
-      amount *= (1 - 0.12 * parts) * (this.pilot.gun >= 9 ? 0.74 : this.pilot.gun === 1 ? 1.85 : 1.28)
+      if (guarded(this, e)) return
+      const floor = gate(this) * e.max
+      const exposure =
+        this.level.galaxy === 9 && this.phase === 4
+          ? 3.5
+          : this.level.galaxy === 8
+            ? 1.31
+            : this.level.galaxy === 3
+              ? 1.32
+              : this.level.galaxy === 5 && this.span > 335
+                ? 1.82
+                : this.level.galaxy === 4 && this.window
+                  ? 1.55
+                  : 1
+      amount = min(
+        amount * exposure * (this.tier === 1 ? 1.6 : this.tier < 4 ? 1.18 : 0.82),
+        max(0, e.hp - floor)
+      )
       this.charge(amount * 0.29)
     }
-    if (e.cargo && this.enemies.some((a) => a.kind === 'Armor' && a.links?.includes(e.id) && a.hp > 0)) return
     e.hp -= amount
     e.hit = 0.075
-    if (e.hp <= 0) this.kill(e)
+    if (e.hp < 1e-7) this.kill(e, at)
   }
   private finish() {
     const a = this.pilot,
       perfect = this.hits === 0 && !['Treasure', 'Golden rush'].includes(this.level.stage)
     if (this.level.stage === 'Flock') a.recovery = a.gun === 1 ? min(2, a.recovery + 1) : 0
     if (perfect) a.perfect++
-    if (this.boss) a.lives = min(5, a.lives + 1)
     const bonus = perfect ? 1500 : this.damageTaken === 0 ? 900 : 500
-    a.score += bonus
+    this.award(bonus)
     this.fx('clear')
     if (a.wave === (a.day ? 6 : lastWave)) {
       this.victoryTime = 3.5
@@ -448,109 +670,104 @@ export class Mission {
       edge = this.span * 0.5 - 13
     let x = input.dx,
       y = input.dy
-    const speed = clamp(this.span * 0.68, 190, 306) * (this.pilot.ship === 2 ? 1.18 : 1) * dt
+    const speed =
+      clamp(this.span * 0.68, 190, 306) * (1 + clamp(min(this.boost, 4 - this.boost) / 0.15, 0, 1)) * dt
     if (dir) {
       x = clamp(dir.x, this.width / 2 - edge, this.width / 2 + edge) - p.x
       y = clamp(dir.y, this.top, this.bottom) - p.y
     }
     const ratio = dir ? min(1, speed / max(0.001, hypot(x, y))) : speed / max(1, hypot(x, y))
-    p.x = clamp(p.x + x * ratio, this.width / 2 - edge, this.width / 2 + edge)
-    p.y = clamp(p.y + y * ratio, this.top, this.bottom)
+    this.lastPilot = { x: p.x, y: p.y }
+    const sign = Math.sign(x)
+    if (this.pilot.ship === 2) {
+      if (sign && (!dir || abs(x) > 7)) {
+        if (sign !== this.direction) {
+          if (!this.cooldown && this.glide >= 0.4 - 1e-8) {
+            this.ghost = { x: p.x, y: p.y }
+            const stop = clamp(p.x + sign * 60, this.width / 2 - edge, this.width / 2 + edge)
+            for (let i = 1; i <= 60; i++) {
+              const nx = p.x + sign
+              if (
+                (nx - stop) * sign > 0 ||
+                this.enemies.some(
+                  (e) => e.kind === 'Rock' && abs(nx - e.x) < e.w + 7 && abs(p.y - e.y) < e.h + 7
+                ) ||
+                this.beams.some((b) => abs(nx - beamX(b, p.y)) < (b.radius ?? 4) + 7)
+              )
+                break
+              p.x = nx
+            }
+            this.blink = 0.1
+            this.cooldown = 3
+            this.fx('blink')
+            x = 0
+          }
+          this.glide = 0
+          this.direction = sign
+        }
+        this.glide += dt
+      } else this.glide = 0
+    }
+    p.x = clamp(p.x + x * ratio + force(this) * dt, this.width / 2 - edge, this.width / 2 + edge)
+    p.y = clamp(p.y + y * ratio, min(this.top, p.y + speed), this.bottom)
     p.tilt += (((x * ratio) / speed) * 0.21 - p.tilt) * dt * 13
     p.immune = max(0, p.immune - dt)
+    if (abs(p.x - this.lane) > 26) {
+      this.hold = 0
+      this.lane = p.x
+    } else this.hold += dt
     p.reload -= dt
-    if (p.reload <= 0 && this.canFire && !this.victoryTime && this.enemies.some(this.hasTarget)) this.fire()
+    if (p.reload <= 0 && this.canFire && !this.victoryTime && this.enemies.some(this.hasTarget)) fire(this)
   }
-  private fire() {
-    const { gun, weapon, ship } = this.pilot,
-      over = this.blitz > 0,
-      p = this.p
-    p.reload = fireDelay[weapon] * (over ? 0.63 : 1) * (ship === 0 ? 0.9 : 1)
-    const n = max(over ? 5 : gun, weapon === 'Shotgun' ? 5 : 1)
-    const speed = max(335, this.height * 1.18) * (weapon === 'Laser' ? 1.6 : 1)
-    const damage =
-      (weapon === 'Shotgun'
-        ? 2.3
-        : weapon === 'Plasma'
-          ? 1.85
-          : weapon === 'Homing'
-            ? 1.18
-            : weapon === 'Laser'
-              ? 0.92
-              : 1) /
-      (1 + (n - 1) * 0.075)
-    const width = weapon === 'Shotgun' ? 0.68 : n === 1 ? 0 : min(0.61, 0.15 + n * 0.034)
-    for (let i = 0; i < n; i++) {
-      const a = n === 1 ? 0 : ((i / (n - 1)) * 2 - 1) * width
-      this.shots.push({
-        x: p.x + a * 14,
-        y: p.y - 8,
-        vx: sin(a) * speed,
-        vy: -cos(a) * speed,
-        weapon,
-        damage,
-        hit: [],
-        life: 1.6
-      })
-    }
-    if (this.wing)
-      for (const d of [-22, 22])
-        this.shots.push({
-          x: p.x + d,
-          y: p.y,
-          vx: 0,
-          vy: -speed,
-          weapon: 'Pulse',
-          damage: 1,
-          hit: [],
-          life: 1.5
-        })
-    this.fx('fire')
-  }
-  private moveShot(a: Shot, dt: number) {
-    if (a.weapon === 'Homing') {
-      let closest = Infinity,
-        target: Enemy | undefined
-      for (const e of this.enemies)
-        if (this.hasTarget(e) && e.y < a.y) {
-          const d = distance(a, e)
-          if (d < closest) {
-            closest = d
-            target = e
-          }
+  private pickups(dt: number) {
+    const a = this.pilot
+    let routeReward = false
+    compact(this.drops, (d) => {
+      const from = (d.prev = { x: d.x, y: d.y })
+      const pull =
+        this.victoryTime ||
+        (this.magnet && !weapons.some((w) => w === d.type) && d.route === undefined && d.type !== 'Star')
+      const dx = this.p.x - d.x,
+        dy = this.p.y - d.y
+      const factor = max(420, this.height) / max(1, hypot(dx, dy))
+      const vx = pull ? dx * factor : d.recovery ? clamp(dx / dt, -110, 110) : 0
+      const vy = pull ? dy * factor : d.vy
+      d.driftX = (d.driftX ?? 0) + (vx - (d.driftX ?? 0)) * min(1, dt * 16)
+      d.driftY = (d.driftY ?? d.vy) + (vy - (d.driftY ?? d.vy)) * min(1, dt * 16)
+      d.x += d.driftX * dt
+      d.y += d.driftY * dt
+      if (sweep(from, d, this.p, a.ship === 2 ? 28 : 20, undefined, this.lastPilot) !== Infinity) {
+        this.collect(d.type)
+        if (
+          d.wave === a.wave &&
+          d.route !== undefined &&
+          this.level.stage === 'Treasure' &&
+          ++this.routes[d.route] === 4
+        ) {
+          this.award(750)
+          this.popup(this.p, 'Path clear', '#ffdf46')
+          routeReward = this.routes.every((n) => n === 4)
         }
-      if (target) a.vx += (clamp((target.x - a.x) * 9, -420, 420) - a.vx) * dt * 10
-    }
-    a.x += a.vx * dt
-    a.y += a.vy * dt
-    if (a.y < 0 || a.x < 0 || a.x > this.width || (a.life -= dt) <= 0) return false
-    for (const e of this.enemies) {
-      if (!this.hasTarget(e) || abs(a.x - e.x) > e.w + 1 || abs(a.y - e.y) > e.h + 4 || a.hit.includes(e.id))
-        continue
-      if (shielded(this, e) && abs(a.vx) < abs(a.vy) * 0.24) return false
-      this.hit(e, a.damage)
-      if (a.weapon === 'Laser') {
-        a.hit.push(e.id)
-        continue
+        this.end(d, 'collected')
+        return false
       }
-      if (a.weapon === 'Plasma' || a.weapon === 'Tesla') {
-        const chain = a.weapon === 'Tesla'
-        if (!chain) this.burst(a, colors.Plasma, 6)
-        let count = 0
-        for (const b of this.enemies) {
-          if (e === b || !this.hasTarget(b) || shielded(this, b) || distance(b, e) > (chain ? 7800 : 1550))
-            continue
-          if (chain) this.arcs.push({ a: e, b, life: 0.13 })
-          this.hit(b, a.damage * 0.68)
-          if (++count === 3) break
-        }
-      }
+      if (d.y < this.height + 20 || this.victoryTime) return true
+      this.end(d, 'escaped')
       return false
+    })
+    if (routeReward) this.drop(this.width / 2, -20, this.reward())
+    while (this.pending.length && this.drops.length < 24) {
+      const d = this.pending.shift()!
+      d.y = -20
+      d.source = 'delayed delivery'
+      this.trace?.('born', d)
+      this.drops.push(d)
     }
-    return true
   }
   tick(input: Input, dt = STEP) {
     if (this.state !== 'flying') return
+    this.tickId++
+    compact(this.impacts, (i) => (i.life -= dt) > 0)
     if (this.defeatTime) {
       // Stop combat and the run clock immediately. Keep the final explosion on the simulation clock.
       const before = this.defeatTime
@@ -581,92 +798,58 @@ export class Mission {
       'wing',
       'freeze',
       'magnet',
-      'vortex'
+      'bubble',
+      'boost',
+      'flare',
+      'muzzle',
+      'blink',
+      'cooldown',
+      'halo',
+      'restored'
     ] as const)
-      this[key] = max(0, this[key] - dt)
+      this[key] = this[key] <= dt + 1e-8 ? 0 : this[key] - dt
     if (!this.chain) this.combo = 0
     this.fly(input, dt)
     const world = dt * (this.freeze ? 0.28 : 1)
     if (!this.victoryTime) direct(this, world, elapsed)
-    for (const e of this.enemies) {
-      if (
-        this.vortex &&
-        e.kind !== 'Boss' &&
-        e.kind !== 'Part' &&
-        this.hasTarget(e) &&
-        e.level.stage !== 'Asteroids' &&
-        distance(e, this.p) < 150 ** 2
-      ) {
-        approach(e, this.p.x, this.p.y, 300 * dt)
-        e.rejoining = true
-        this.hit(e, dt * 14)
-      } else {
-        moveEnemy(this, e, e.kind === 'Boss' || e.kind === 'Part' ? dt : world)
-        if (e.hp <= 0 && e.level === this.level && (e.marked || e.kind === 'Gold')) this.missedMark = true
+    const chief = this.boss ? this.enemies[0] : undefined
+    const count = this.enemies.length
+    for (let i = 0; i < count; i++) {
+      const e = this.enemies[i]
+      e.prev = { x: e.x, y: e.y }
+      if (e.hp <= 0) continue
+      moveEnemy(this, e, e.kind === 'Boss' || e.kind === 'Part' ? dt : world)
+      if (e.hp <= 0 && e.level === this.level && (e.marked || e.kind === 'Gold')) this.missedMark = true
+    }
+    if (this.ring || this.copies.length || this.echoes.length) {
+      const radius = this.radius
+      compact(this.copies, (b) => {
+        if (this.ring && distance(b, this.origin) > radius ** 2) return true
+        this.burst(b, '#ffe97c', 8)
+        if (!b.kind || b.kind === 'egg') this.popup(b, '+50', '#ffe97c')
+        return false
+      })
+      if (!this.ring) this.echoes = []
+      if (!this.lit && chief && distance(this.origin, chief) <= radius ** 2) {
+        chief.hit = 0.08
+        this.lit = true
       }
     }
-    const chief = this.boss ? this.enemies[0] : undefined
-    compact(this.shots, (b) => this.moveShot(b, dt))
+    compact(this.shots, (b) => {
+      if (moveShot(this, b, dt)) return true
+      this.end(b, b.end ?? 'expired')
+      return false
+    })
+    incoming(this, world)
     compact(this.enemies, (e) => {
-      if (e.hp <= 0) return false
-      if (abs(e.x - this.p.x) < e.w + 5 && abs(e.y - this.p.y) < e.h + 5) this.damage()
-      return true
-    })
-    compact(this.eggs, (b) => {
-      b.x += b.vx * world
-      b.y += b.vy * world
-      if (b.bounce && (b.x < 5 || b.x > this.width - 5)) {
-        b.vx *= -1
-        b.bounce = false
-        b.x = clamp(b.x, 5, this.width - 5)
-      }
-      b.angle += world * 3
-      const d = distance(b, this.p)
-      if (this.vortex && d < 160 ** 2) {
-        this.burst(b, colors.Vortex, 4)
-        return false
-      }
-      if (d < 100) {
-        this.damage()
-        return false
-      }
-      if (!b.near && b.y > this.p.y + 3 && d < 18 ** 2 && !this.p.immune) {
-        b.near = true
-        a.near++
-        a.score += 125
-        this.charge(8)
-        this.popup(this.p, 'Close!', '#70ffff')
-      }
-      return b.x > -7 && b.x < this.width + 7 && b.y < this.height + 8
-    })
-    compact(this.beams, (b) => {
-      b.age += world
-      if (b.age > 0.9) {
-        b.angle += b.spin * world
-        if (abs(b.x + (this.p.y - 30) * Math.tan(b.angle) - this.p.x) < 9) this.damage()
-      }
-      return b.age < 1.65
+      if (e.hp > 0) return true
+      this.end(e, e.end ?? 'escaped')
+      return false
     })
     if (a.lives <= 0) return
+    this.pickups(dt)
     const complete = this.boss ? chief?.kind === 'Boss' && chief.hp <= 0 : this.age >= this.level.duration
     if (!this.victoryTime && complete) this.finish()
-    compact(this.drops, (d) => {
-      if (d.recovery) approach(d, this.p.x, d.y, 110 * dt)
-      if ((this.magnet && !weapons.some((w) => w === d.type) && d.route === undefined) || this.victoryTime) {
-        approach(d, this.p.x, this.p.y, max(420, this.height) * dt)
-      } else d.y += d.vy * dt
-      const diff = distance(d, this.p)
-      if (diff < (a.ship === 2 ? 28 : 20) ** 2) {
-        this.collect(d.type)
-        if (d.route !== undefined && this.level.stage === 'Treasure' && ++this.routes[d.route] === 4) {
-          a.score += 750
-          this.popup(this.p, 'Path clear', '#ffdf46')
-          if (d.route === 2) this.drop(this.width / 2, 36, this.reward())
-        }
-        return false
-      }
-      return d.y < this.height + 10
-    })
     compact(this.points, (b) => {
       b.y -= dt * 21
       return (b.life -= dt) > 0

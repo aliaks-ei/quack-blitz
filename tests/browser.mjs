@@ -18,6 +18,10 @@ async function run(browserType, phone) {
   const name = browserType.name() + (phone ? '-touch' : '')
   const autoplay = browserType === chromium && !phone
   const browser = await browserType.launch({
+    ...(process.env.CHROME && browserType === chromium ? { channel: 'chrome' } : {}),
+    ...(process.env[name.toUpperCase() + '_PATH']
+      ? { executablePath: process.env[name.toUpperCase() + '_PATH'] }
+      : {}),
     headless: true,
     args: [
       ...(autoplay ? ['--autoplay-policy=no-user-gesture-required'] : []),
@@ -32,6 +36,12 @@ async function run(browserType, phone) {
       deviceScaleFactor: 1
     })
     await context.route(url + '/**', (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path.startsWith('/previews/'))
+        return route.fulfill({
+          path: 'dist' + path,
+          contentType: path.endsWith('.jpg') ? 'image/jpeg' : 'video/webm'
+        })
       const track = tracks.get(new URL(route.request().url()).pathname)
       return route.fulfill({ contentType: track ? 'audio/mpeg' : 'text/html', body: track ?? html })
     })
@@ -47,11 +57,95 @@ async function run(browserType, phone) {
       await page.screenshot({ path: out + '/' + name + '-' + label + '.png' })
     }
     const size = () => page.locator('canvas').evaluate((el) => el.width)
-    const career = () => page.evaluate(() => JSON.parse(localStorage.getItem('quackblitz.career')))
+    const career = () => page.evaluate(() => JSON.parse(localStorage.getItem('quackblitz.career.v3')))
     const wait = (ms) => page.waitForTimeout(ms)
+    async function gallery(offline = false) {
+      const before = await career()
+      await click('How to play')
+      const video = page.locator('video')
+      const start = Date.now()
+      const seen = []
+      for (const tab of ['Guns', 'Ships', 'Loot']) {
+        await click(tab)
+        const title = page.locator('.chooser strong')
+        const arrows = page.locator('.chooser button')
+        assert.equal(await arrows.count(), 2)
+        assert.equal(
+          await page.locator('.preview select,.transport,.preview button:not(.chooser button)').count(),
+          0
+        )
+        const position = () =>
+          arrows.evaluateAll((items) =>
+            items.map((el) => {
+              const { x, y, width, height } = el.getBoundingClientRect()
+              return [x, y, width, height]
+            })
+          )
+        const anchor = await position()
+        const first = await title.innerText()
+        const count = { Guns: 5, Ships: 4, Loot: 9 }[tab]
+        for (let i = 0; i < count; i++) {
+          if (i) await click('Next item')
+          const name = await title.innerText()
+          seen.push(name)
+          await video.waitFor()
+          assert.deepEqual(await position(), anchor, tab + ' controls moved on ' + name)
+          await page.waitForFunction(() => document.querySelector('video')?.currentTime > 0.02)
+          const status = await video.evaluate(async (el) => {
+            const poster = new Image()
+            poster.src = el.poster
+            await poster.decode()
+            return [el.videoWidth, el.videoHeight, el.muted, poster.naturalWidth, el.src.startsWith('data:')]
+          })
+          assert.deepEqual(status, [960, 600, true, 960, offline])
+          if (seen.length === 1) {
+            console.log(
+              name,
+              offline ? 'offline' : 'web',
+              'first play including interaction',
+              Date.now() - start,
+              'ms'
+            )
+            await snap('preview')
+          }
+        }
+        await click('Next item')
+        assert.equal(await title.innerText(), first)
+        await click('Previous item')
+        assert.equal(await title.innerText(), seen.at(-1))
+        if (!phone) {
+          await btn('Previous item').focus()
+          await page.keyboard.press('ArrowRight')
+          assert.equal(await title.innerText(), first)
+        }
+      }
+      assert.equal(new Set(seen).size, 18)
+      assert.ok(seen.includes('Heart') && !seen.some((n) => /boss|quack|duck/i.test(n)))
+      await click('Back')
+      assert.equal(await video.count(), 0)
+      await click('Hangar')
+      await click('Preview ships')
+      await click('Previous item')
+      assert.equal(await page.locator('.chooser strong').innerText(), 'Volt')
+      await click('Back')
+      assert.ok(await btn('Preview ships').evaluate((el) => el === document.activeElement))
+      await click('Back')
+      assert.deepEqual(await career(), before)
+    }
     await page.goto(url)
     await btn('Play').waitFor()
     await snap('home')
+    await gallery()
+    if (!phone && browserType === chromium) {
+      await click('How to play')
+      await click('Loot')
+      await page.locator('video').evaluate((video) => video.dispatchEvent(new Event('error')))
+      await page.getByText('Preview unavailable').waitFor()
+      assert.match(await page.locator('.clip-info').innerText(), /green rings/)
+      await click('Next item')
+      await page.waitForFunction(() => document.querySelector('video').currentTime > 0)
+      await click('Back')
+    }
     await checkDialogs(page, click, btn, snap, phone)
     await click('Settings')
     await snap('settings')
@@ -67,8 +161,19 @@ async function run(browserType, phone) {
     await snap('guide')
     await click('Back')
     await click('Hangar')
+    const hull = page.locator('.ships button[aria-pressed="true"] img')
+    const icon = async () => {
+      await hull.evaluate((img) => img.decode())
+      return hull.screenshot()
+    }
+    const originalHull = await icon()
     await click('Cyan ship color')
+    const repainted = await icon()
+    assert.ok(!originalHull.equals(repainted), 'Hull paint did not change')
     await click('Pink engine trail')
+    assert.ok(!repainted.equals(await icon()), 'Exhaust did not change')
+    const saved = await career()
+    assert.deepEqual([saved.skin, saved.trail], [1, 1])
     await snap('ships')
     await click('Galaxy')
     await snap('galaxy')
@@ -114,6 +219,7 @@ async function run(browserType, phone) {
     await snap('flight')
     await click('Pause')
     const before = await career()
+    assert.deepEqual([before.checkpoint.skin, before.checkpoint.trail], [1, 1])
     await click('Settings')
     await click('Modern')
     await page.getByRole('switch', { name: 'Reduce motion' }).click()
@@ -123,6 +229,15 @@ async function run(browserType, phone) {
     await click('Done')
     assert.equal(await size(), phone ? 390 : 1280)
     const after = await career()
+    await click('How to play')
+    await click('Guns')
+    assert.ok(await page.locator('video').evaluate((v) => v.paused))
+    await btn('Play video').focus()
+    await page.keyboard.press('Space')
+    await page.waitForFunction(() => document.querySelector('video').currentTime > 0)
+    await click('Back')
+    await btn('Resume').waitFor()
+    assert.deepEqual(await career(), after)
     assert.deepEqual({ ...before, settings: after.settings }, after)
     assert.equal(after.settings.modern, true)
     assert.equal(after.settings.audio, false)
@@ -158,19 +273,19 @@ async function run(browserType, phone) {
       await page.addInitScript(() => {
         const wave = Number(new URL(location.href).searchParams.get('stage'))
         if (!wave) return
-        const key = 'quackblitz.career'
+        const key = 'quackblitz.career.v3'
         const career = JSON.parse(localStorage.getItem(key))
         Object.assign(career.checkpoint, { wave, gun: 15, charge: 100 })
         career.settings.reduced = false
         localStorage.setItem(key, JSON.stringify(career))
       })
-      for (const wave of [3, 6, 9, 12, 15, 18, 24, 36, 48, 60, 84, 120]) {
+      for (const wave of [3, 6, 9, 12, 15, 18, 24, 36, 48, 60, 72, 84, 96, 108, 120]) {
         await page.goto(url + '/?stage=' + wave)
         await click('Continue')
         const heading = page.locator('.wave strong')
         await heading.waitFor()
         assert.equal((await heading.textContent()).trim().toLowerCase(), 'wave ' + wave)
-        assert.match(await page.locator('footer').textContent(), /15×|Dodge rocks|Catch stars/i)
+        assert.match(await page.locator('footer').textContent(), /Lv 6|Dodge rocks|Catch stars/i)
         const frames = await page.evaluate(
           () =>
             new Promise((resolve) => {
@@ -187,6 +302,8 @@ async function run(browserType, phone) {
               requestAnimationFrame(measure)
             })
         )
+        assert.equal(await page.locator('footer i').count(), 0)
+        if (wave === 120) assert.equal(await page.locator('.hearts img').count(), 5)
         if (wave === 12 || wave === 120)
           console.log('Wave', wave, 'median frame ms', frames[Math.floor(frames.length / 2)].toFixed(1))
         if (wave === 12) {
@@ -217,6 +334,7 @@ async function run(browserType, phone) {
       })
       await page.goto(pathToFileURL(resolve('index.html')).href)
       await btn('Play').waitFor()
+      await gallery(true)
       if (autoplay) await page.waitForFunction(() => window.musicContext?.currentTime > 0)
       await click('Settings')
       await page.waitForFunction(() => window.loops[0]?.duration > 60)
