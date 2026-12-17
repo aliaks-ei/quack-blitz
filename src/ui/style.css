@@ -220,12 +220,10 @@ svg {
 .panel.hangar {
   height: 25.5rem;
 }
-.panel.settings {
+.panel.settings,
+.panel.saves {
   /* Include How to play above the four sound and motion controls. */
   height: calc(17.75rem + max(224px, 11.4rem));
-}
-.panel.saves {
-  height: calc(17.75rem + max(180px, 9.12rem));
 }
 .hangar-content {
   display: contents;
