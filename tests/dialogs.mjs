@@ -83,25 +83,16 @@ export async function checkSave(page, click, btn, career, snap, phone) {
   assert.ok(saved)
   await click('Hangar')
   await click('Galaxy')
-  const b = await btn('New run').boundingBox()
-  const x = b.x + b.width / 2,
-    y = b.y + b.height / 2
-  if (phone) {
-    await page.touchscreen.tap(x, y)
-    await page.touchscreen.tap(x, y)
-  } else await page.mouse.dblclick(x, y)
-  await btn('New run').waitFor()
-  assert.deepEqual((await career()).checkpoint, saved)
-  await click('New run')
-  await btn('Keep save').waitFor()
-  assert.ok(await btn('Keep save').evaluate((b) => document.activeElement === b))
-  const alert = await page.getByRole('alert').textContent()
-  assert.ok(alert.includes('wave ' + saved.wave), alert)
+  await click('Practice')
+  await btn('Pause').waitFor()
+  await click('Pause')
+  await click('Main menu')
+  assert.ok(await btn('Back to pause').evaluate(b => b === document.activeElement))
   await snap('confirmation')
   await page.keyboard.press('Escape')
-  await btn('New run').waitFor()
+  await click('Main menu')
+  await click('Exit')
   assert.deepEqual((await career()).checkpoint, saved)
-  await click('Back')
 }
 
 export async function checkIdle(page) {

@@ -142,7 +142,7 @@ async function run(browserType, phone) {
     const graphics = page.getByRole('group', { name: 'Graphics' })
     const chooseStyle = (name) =>
       click(phone ? 'Switch to ' + name : name)
-    await chooseStyle('Pixel')
+    await chooseStyle('Retro')
     assert.equal(await size(), phone ? 240 : 480)
     await page.reload()
     await page.locator('main.pixel').waitFor()
@@ -168,7 +168,7 @@ async function run(browserType, phone) {
     await click('Settings')
     await snap('settings')
     await checkIdle(page)
-    await click('Pixel')
+    await click('Retro')
     assert.equal(await size(), phone ? 240 : 480)
     await click('Done')
     await page.reload()
@@ -199,6 +199,8 @@ async function run(browserType, phone) {
     await click('Daily')
     await click('Back')
     await click('Play')
+    await page.getByText('Move under the duck.', {exact:false}).waitFor()
+    await click('Skip')
     const widths = await page.locator('.timer div').evaluate(
       (fill) =>
         new Promise((resolve) => {
@@ -266,7 +268,7 @@ async function run(browserType, phone) {
     await snap('modern')
     await page.keyboard.press('Escape')
     await click('Main menu')
-    await click('Leave')
+    await click('Save & exit')
     assert.equal((await career()).checkpoint.wave, 1)
     await page.reload()
     await btn('Continue').waitFor()
@@ -274,7 +276,7 @@ async function run(browserType, phone) {
     await click('Continue')
     await page.keyboard.press('p')
     await click('Main menu')
-    await click('Leave')
+    await click('Save & exit')
     const campaign = (await career()).checkpoint
     await click('Hangar')
     await click('Daily')
@@ -283,7 +285,7 @@ async function run(browserType, phone) {
     assert.match(await page.locator('.wave').textContent(), /daily/i)
     await click('Pause')
     await click('Main menu')
-    await click('Leave')
+    await click('End run')
     assert.deepEqual((await career()).checkpoint, campaign)
     await checkSave(page, click, btn, career, snap, phone)
     await checkBackups(page, click, btn, career, snap, phone, menuLoaded)
@@ -334,15 +336,15 @@ async function run(browserType, phone) {
         await snap('wave-' + wave)
         await click('Pause')
         await click('Main menu')
-        await click('Leave')
+        await click('Save & exit')
       }
       await click('Hangar')
       await click('Galaxy')
       await click('Violet Reach')
-      await click('New run')
-      await click('Replace save')
+      const saved = (await career()).checkpoint
+      await click('Practice')
       await btn('Pause').waitFor()
-      assert.equal((await career()).checkpoint.wave, 1)
+      assert.deepEqual((await career()).checkpoint, saved)
       await page.addInitScript(() => {
         const start = AudioBufferSourceNode.prototype.start
         window.loops = []
@@ -350,7 +352,7 @@ async function run(browserType, phone) {
           start.apply(this, args)
           if (this.loop) {
             window.musicContext = this.context
-            window.loops.push({ duration: this.buffer.duration, offset: args[1] })
+            window.loops.push({ duration: this.buffer.duration, offset: args[1], start:this.loopStart,end:this.loopEnd })
           }
         }
       })
@@ -362,10 +364,12 @@ async function run(browserType, phone) {
       await page.waitForFunction(() => window.loops[0]?.duration > 60)
       await click('Done')
       await click('Play')
+      await click('Skip')
       await page.waitForFunction(() => window.loops[1]?.duration > 90)
       await click('Pause')
       await click('Resume')
       await page.waitForFunction(() => window.loops[2]?.offset > 0)
+      assert.ok(await page.evaluate(()=>window.loops.every(loop=>loop.start>0 && loop.start<loop.end && loop.end<loop.duration)))
     }
     assert.deepEqual(errors, [])
     console.log(name, browser.version(), 'passed')

@@ -31,7 +31,7 @@ import {
   type Input,
   type Beam
 } from './entities'
-import { isDuck, direct, moveEnemy } from './director'
+import { isDuck, direct, moveEnemy, spawn } from './director'
 import { fire, moveShot, incoming, beamX } from './combat'
 import { gate, guarded, partBroken, force } from './finales'
 
@@ -102,7 +102,17 @@ export class Mission {
   ring = 0
   shake = 0
   hurt = 0
+  practice = false
+  lesson = 0
+  lessonTime = 0
+  upgradeTime = 0
+  previousTilt = 0
+  wingHit = 0
+  wingFlash = 0
   victoryTime = 0
+  get finale() {
+    return this.victoryTime > 0 && !this.pilot.day && !this.practice
+  }
   defeatTime = 0
   compactBanner = false
   banner = ''
@@ -377,7 +387,26 @@ export class Mission {
     this.bannerTime = duration
   }
   popup(p: Point, label: string, color = '#ffffff') {
-    if (this.points.length < 14)
+    if (label.includes('Lv ')) {
+      this.upgradeTime = 1.3
+      return
+    }
+    if (label === '+350') {
+      const group = this.points.find(
+        (point) =>
+          point.color === color &&
+          point.life > 0.6 &&
+          /^\+\d+$/.test(point.label) &&
+          Number(point.label) % 350 === 0 &&
+          distance(point, p) < 70 ** 2
+      )
+      if (group) {
+        group.label = '+' + (Number(group.label) + 350)
+        group.life = 0.85
+        return
+      }
+    }
+    if (this.points.length < 8)
       this.points.push({ x: p.x, y: p.y - (p === this.p ? 30 : 11), label, color, life: 0.85 })
   }
   burst(p: Point, color: string, n = 8) {
@@ -403,7 +432,7 @@ export class Mission {
     }
   }
   activate() {
-    if (!this.canBlitz || this.state !== 'flying' || this.blitz > 0) return
+    if (this.lesson || !this.canBlitz || this.state !== 'flying' || this.blitz > 0) return
     if (this.pilot.charge < 100) {
       if (!this.points.some((p) => p.label === 'Charging')) this.popup(this.p, 'Charging')
       return
@@ -412,10 +441,12 @@ export class Mission {
     this.phaseClean = false
     this.blitz = 3.2
     this.ring = 0.62
-    this.shake = 0.23
+    this.shake = 0.12
     this.fx('blitz')
     this.p.immune = max(this.p.immune, 1)
-    this.award(this.eggs.filter((e) => !e.kind || e.kind === 'egg').length * 50)
+    const points = this.eggs.filter((e) => !e.kind || e.kind === 'egg').length * 50
+    this.award(points)
+    if (points) this.popup(this.p, '+' + points, '#ffe97c')
     this.origin = { x: this.p.x, y: this.p.y }
     for (const e of [...this.eggs, ...this.beams]) this.track(e)
     this.copies = this.eggs.splice(0)
@@ -429,6 +460,10 @@ export class Mission {
     if (this.p.immune > 0) {
       if (['egg', 'bolt', 'mine', 'shard'].includes(kind)) this.impact(id, 0, kind, at, v, 'absorbed', 0)
       return
+    }
+    if (abs(at.x - this.p.x) > 7) {
+      this.wingHit = Math.sign(at.x - this.p.x)
+      this.wingFlash = 0.18
     }
     const block = () => {
       this.fx('block')
@@ -484,8 +519,10 @@ export class Mission {
     if (--a.lives <= 0) {
       this.stopLaser()
       this.defeatTime = STEP
+      this.onWave()
       this.bannerTime = this.ring = 0
       this.points.length = 0
+      this.upgradeTime = 0
       this.burst(this.p, '#ffdc69', 32)
     }
   }
@@ -691,7 +728,18 @@ export class Mission {
     const bonus = perfect ? 1500 : this.damageTaken === 0 ? 900 : 500
     this.award(bonus)
     this.fx('clear')
-    if (a.wave === (a.day ? 6 : lastWave)) {
+    if ((this.practice && this.boss) || a.wave === (a.day ? 6 : lastWave)) {
+      if (!a.day && !this.practice) {
+        for (const drop of [...this.drops, ...this.pending]) {
+          this.collect(drop.type)
+          this.end(drop, 'collected')
+        }
+        this.drops.length = this.pending.length = 0
+        this.eggs.length = this.beams.length = this.shots.length = 0
+        this.victoryTime = 7
+        this.onWave()
+        return
+      }
       this.victoryTime = 3.5
       this.p.immune = this.victoryTime
       this.message(perfect ? 'Perfect wave!' : 'Wave clear!', 3.25, '+' + bonus + ' bonus')
@@ -713,6 +761,7 @@ export class Mission {
       y = clamp(dir.y, this.top, this.bottom) - p.y
     }
     const ratio = dir ? min(1, speed / max(0.001, hypot(x, y))) : speed / max(1, hypot(x, y))
+    this.previousTilt = p.tilt
     this.lastPilot = { x: p.x, y: p.y }
     const sign = Math.sign(x)
     if (this.pilot.ship === 2) {
@@ -726,9 +775,9 @@ export class Mission {
               if (
                 (nx - stop) * sign > 0 ||
                 this.enemies.some(
-                  (e) => e.kind === 'Rock' && abs(nx - e.x) < e.w + 7 && abs(p.y - e.y) < e.h + 7
+                  (e) => e.kind === 'Rock' && abs(nx - e.x) < e.w + 15 && abs(p.y - e.y) < e.h + 7
                 ) ||
-                this.beams.some((b) => abs(nx - beamX(b, p.y)) < (b.radius ?? 4) + 7)
+                this.beams.some((b) => abs(nx - beamX(b, p.y)) < (b.radius ?? 4) + 15)
               )
                 break
               p.x = nx
@@ -760,13 +809,14 @@ export class Mission {
     let routeReward = false
     compact(this.drops, (d) => {
       const from = (d.prev = { x: d.x, y: d.y })
+      d.age = (d.age ?? 0) + dt
       const pull =
         this.victoryTime ||
         (this.magnet && !weapons.some((w) => w === d.type) && d.route === undefined && d.type !== 'Star')
       const dx = this.p.x - d.x,
         dy = this.p.y - d.y
       const factor = max(420, this.height) / max(1, hypot(dx, dy))
-      const vx = pull ? dx * factor : d.recovery ? clamp(dx / dt, -110, 110) : 0
+      const vx = pull ? dx * factor : d.recovery && d.age < 0.32 ? clamp(dx / dt, -110, 110) : 0
       const vy = pull ? dy * factor : d.vy
       d.driftX = (d.driftX ?? 0) + (vx - (d.driftX ?? 0)) * min(1, dt * 16)
       d.driftY = (d.driftY ?? d.vy) + (vy - (d.driftY ?? d.vy)) * min(1, dt * 16)
@@ -800,9 +850,80 @@ export class Mission {
       this.drops.push(d)
     }
   }
+  startLesson() {
+    this.lesson = 1
+    this.p.immune = 0
+    this.pilot.shield = false
+    this.bannerTime = 0
+    const target = spawn(this, 'Duck', 0)
+    Object.assign(target, { x: this.width / 2 + this.span * 0.22, y: this.height * 0.36, hp: 1, age: 2 })
+  }
+  private train(input: Input, dt: number) {
+    this.lessonTime += dt
+    this.pilot.time += dt
+    this.fly(input, dt)
+    compact(this.shots, (shot) => moveShot(this, shot, dt))
+    this.moveParticles(dt)
+    const next = () => {
+      this.lesson++
+      this.lessonTime = 0
+      this.drops.length = this.points.length = this.enemies.length = 0
+    }
+    if (this.lesson === 1 && this.enemies[0]?.hp <= 0) {
+      next()
+      this.shots.length = 0
+    } else if (this.lesson === 2 || this.lesson === 3) {
+      const star = this.lesson === 2
+      if (!this.drops.length)
+        this.drop(
+          this.width / 2 + (star ? -1 : 1) * this.span * 0.15,
+          this.height * 0.3,
+          star ? 'Star' : 'Power Up'
+        )
+      const d = this.drops[0]
+      d.y = min(this.p.y, d.y + dt * this.height * 0.2)
+      if (distance(this.p, d) < 20 ** 2) {
+        this.collect(d.type)
+        next()
+        if (!star) {
+          const duck = spawn(this, 'Duck', 0)
+          Object.assign(duck, { x: this.p.x, y: this.height * 0.31, age: 2, hp: 100, max: 100 })
+        }
+      }
+    } else if (this.lesson === 4 && this.lessonTime >= 1.5) {
+      next()
+      this.shots.length = 0
+    } else if (this.lesson === 5) {
+      if (!this.eggs.length)
+        this.eggs.push({
+          x: this.p.x,
+          y: this.height * 0.27,
+          vx: 0,
+          vy: this.height * 0.19,
+          angle: 0,
+          odd: false,
+          near: false
+        })
+      const egg = this.eggs[0]
+      egg.y += dt * egg.vy
+      if (abs(egg.x - this.p.x) < 20 && abs(egg.y - this.p.y) < 16) this.eggs.length = 0
+      else if (egg.y > this.p.y + 20) {
+        this.eggs.length = 0
+        next()
+      }
+    }
+  }
+
   tick(input: Input, dt = STEP) {
     if (this.state !== 'flying') return
     this.tickId++
+    if (this.lesson) return this.train(input, dt)
+    if (this.finale) {
+      if (this.victoryTime > 2 && this.victoryTime - dt <= 2) this.fx('victory')
+      this.victoryTime -= dt
+      if (this.victoryTime <= 0) this.state = 'won'
+      return
+    }
     compact(this.koPoses, (e) => {
       e.snap = (e.snap ?? 0) - dt
       return e.snap > 0
@@ -830,6 +951,8 @@ export class Mission {
     this.age += dt
     for (const key of [
       'bannerTime',
+      'upgradeTime',
+      'wingFlash',
       'shake',
       'hurt',
       'ring',
@@ -865,9 +988,11 @@ export class Mission {
     if (this.ring || this.copies.length || this.echoes.length) {
       const radius = this.radius
       compact(this.copies, (b) => {
+        b.x += b.vx * dt
+        b.y += b.vy * dt
+        b.angle += dt * 3
         if (this.ring && distance(b, this.origin) > radius ** 2) return true
-        this.burst(b, '#ffe97c', 8)
-        if (!b.kind || b.kind === 'egg') this.popup(b, '+50', '#ffe97c')
+        this.burst(b, '#ffe97c', 3)
         return false
       })
       if (!this.ring) this.echoes = []
@@ -911,7 +1036,7 @@ export class Mission {
     })
     this.moveParticles(dt)
     compact(this.arcs, (b) => (b.life -= dt) > 0)
-    if (this.victoryTime && (this.victoryTime -= dt) <= 0) this.state = 'won'
+    if (!this.finale && this.victoryTime && (this.victoryTime -= dt) <= 0) this.state = 'won'
   }
   private moveParticles(dt: number) {
     compact(this.particles, (b) => {

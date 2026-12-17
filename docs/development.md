@@ -68,3 +68,5 @@ Run `npm run previews` with FFmpeg (libvpx-vp9) and Playwright Chromium installe
 Profiles use `quackblitz.career.v3`. On first use the game reads the previous `quackblitz.career` record if present. Older tabs keep writing their original key. A v2 backup still imports through the Save data panel.
 
 Run `npm run simulate -- 480 --bosses` or `npm run simulate -- 240 --bosses` for the level-one Pulse practice pass. It starts a fresh Comet at each galaxy finale and never activates Blitz.
+
+The default simulation is a coverage pass. After a loss it restores three hearts at the wave fixture so later encounters still get exercised. Use `npm run simulate -- 480 --single-run` to stop on the first loss. Players always start a fresh run after defeat.

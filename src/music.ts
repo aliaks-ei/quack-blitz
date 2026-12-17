@@ -6,6 +6,31 @@ const frontier = '/music/05-final-frontier.mp3'
 const boss = '/music/06-the-big-duck.mp3'
 const galaxies = [first, fried, first, disco, frontier, fried, fried, first, frontier, frontier]
 
+// Matched passages in the decoded recordings, in seconds. Play the intro once.
+export const loops = new Map<string, readonly number[]>([
+  [menu, [15.25, 46.65175]],
+  [first, [17.75, 86.75]],
+  [fried, [22.75, 61.598]],
+  [disco, [25.75, 55.75]],
+  [frontier, [10, 71.71425]],
+  [boss, [7.25, 64.85]]
+] as const)
+
+export function prepareLoop(buffer: AudioBuffer, track: string) {
+  const cue = loops.get(track)
+  if (!cue || cue[1] >= buffer.duration) return
+  const [start, end] = cue.map((t) => Math.round(t * buffer.sampleRate))
+  const length = Math.round(buffer.sampleRate * 0.18)
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const samples = buffer.getChannelData(channel)
+    for (let i = 0; i < length; i++) {
+      const mix = (1 - Math.cos((Math.PI * i) / (length - 1))) / 2
+      const at = end - length + i
+      samples[at] += mix * (samples[start - length + i] - samples[at])
+    }
+  }
+}
+
 export function battleTrack(galaxy: number, isBoss: boolean) {
   return isBoss ? boss : galaxies[galaxy]
 }
@@ -25,7 +50,9 @@ export function createPlayer(context: AudioContext) {
     if (!playing) return
     const { source, fade, start } = playing
     const now = context.currentTime
-    offset = (now - start) % source.buffer!.duration
+    const elapsed = now - start
+    const end = source.loopEnd || source.buffer!.duration
+    offset = elapsed < end ? elapsed : source.loopStart + ((elapsed - end) % (end - source.loopStart))
     const gain = fade.gain.value
     fade.gain.cancelScheduledValues(now)
     fade.gain.setValueAtTime(gain, now)
@@ -40,6 +67,8 @@ export function createPlayer(context: AudioContext) {
     const fade = context.createGain()
     source.buffer = buffer
     source.loop = true
+    const cue = loops.get(current)
+    if (cue && cue[1] < buffer.duration) [source.loopStart, source.loopEnd] = cue
     source.connect(fade).connect(volume)
     const now = context.currentTime
     fade.gain.setValueAtTime(0, now)
@@ -51,7 +80,9 @@ export function createPlayer(context: AudioContext) {
   async function decode(track: string, signal?: AbortSignal) {
     const response = await fetch(track, { signal })
     if (!response.ok) throw new Error('Music unavailable')
-    return context.decodeAudioData(await response.arrayBuffer())
+    const decoded = await context.decodeAudioData(await response.arrayBuffer())
+    prepareLoop(decoded, track)
+    return decoded
   }
   let pending: Promise<AudioBuffer | undefined> | undefined
   function prepareBoss() {

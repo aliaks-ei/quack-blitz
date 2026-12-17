@@ -86,6 +86,7 @@ export interface Beam extends Entity {
   spin: number
 }
 export interface Loot extends Point, Entity {
+  age?: number
   driftX?: number
   driftY?: number
 
@@ -101,6 +102,7 @@ export interface Spark extends Point {
   color: string
 }
 export interface Popup extends Point {
+  slot?: number
   label: string
   color: string
   life: number

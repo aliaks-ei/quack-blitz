@@ -23,6 +23,8 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
     events = { signal: ctrl.signal }
   const keys = new Set<string>(),
     input = idle()
+  let steering: 'auto' | 'keyboard' | 'mouse' = 'auto'
+  let mouseOrigin: { x: number; y: number } | undefined
   let drag: { id: number; x: number; y: number } | null = null
   let width = 0,
     height = 0,
@@ -40,6 +42,7 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
     if (!options.active()) stopEffects()
     renderer.resetMotion()
     drag = null
+    mouseOrigin = undefined
     input.dx = input.dy = carry = 0
     input.target = null
     keys.clear()
@@ -70,6 +73,7 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
     redraw()
   }
   function start(m: Mission | null) {
+    steering = 'auto'
     game = m
     if (game) {
       game.fx = sound
@@ -93,7 +97,10 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
       const pt = pos(e)
       canvas.setPointerCapture(e.pointerId)
       if (e.pointerType === 'mouse') {
-        input.target = pt
+        if (steering !== 'keyboard') {
+          steering = 'mouse'
+          input.target = pt
+        }
         if (game.pilot.charge === 100) game.activate()
       } else {
         drag = { id: e.pointerId, x: game.p.x - pt.x, y: game.p.y - pt.y }
@@ -107,8 +114,15 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
     (e) => {
       if (!options.active()) return
       const pt = pos(e)
-      if (e.pointerType === 'mouse') input.target = pt
-      else if (drag?.id === e.pointerId) input.target = { x: pt.x + drag.x, y: pt.y + drag.y }
+      if (e.pointerType === 'mouse') {
+        if (drag || steering === 'keyboard') return
+        if (steering === 'auto') {
+          mouseOrigin ??= { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+          if (Math.hypot(e.clientX - mouseOrigin.x, e.clientY - mouseOrigin.y) < 14) return
+          steering = 'mouse'
+        }
+        input.target = pt
+      } else if (drag?.id === e.pointerId) input.target = { x: pt.x + drag.x, y: pt.y + drag.y }
     },
     events
   )
@@ -130,6 +144,8 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
         ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyS', 'KeyD', 'KeyW'].includes(e.code)
       ) {
         e.preventDefault()
+        if (drag || steering === 'mouse' || e.repeat) return
+        steering = 'keyboard'
         input.target = null
         keys.add(e.code)
       }
@@ -183,8 +199,12 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
       if (!game.boss) options.waveProgress(Math.min(1, (game.age + carry) / game.level.duration))
       // The soundtrack follows the HUD snapshot. Publish both edges of the
       // quiet beat immediately instead of waiting for the next HUD refresh.
-      if (game.level !== previousLevel || inBossDelay !== (game.bossDelay > 0) ||
-          now - uiTime > 75 || game.state !== 'flying') {
+      if (
+        game.level !== previousLevel ||
+        inBossDelay !== game.bossDelay > 0 ||
+        now - uiTime > 75 ||
+        game.state !== 'flying'
+      ) {
         uiTime = now
         options.refresh(game)
       }
@@ -197,7 +217,23 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
   resize()
   return {
     previews: renderer.previews,
-    launch: (checkpoint: Mission['checkpoint']) => start(new Mission(checkpoint, width, height)),
+    get steering() {
+      return steering
+    },
+    steer(mode: typeof steering) {
+      steering = mode
+      reset()
+    },
+    launch(checkpoint: Mission['checkpoint'], practice = false, tutorial = false) {
+      const mission = new Mission(checkpoint, width, height)
+      mission.practice = practice
+      if (tutorial) mission.startLesson()
+      start(mission)
+    },
+    resume(mission: Mission) {
+      if (mission.width !== width || mission.height !== height) mission.resize(width, height)
+      start(mission)
+    },
     home: () => start(null),
     reset,
     resize,

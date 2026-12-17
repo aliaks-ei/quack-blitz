@@ -221,7 +221,7 @@ test('each boss changes phase, has a reward and the last one ends the campaign',
     m.locked = 0
     boss.hp = 0.1
     m.shots.push({ x: boss.x, y: boss.y, vx: 0, vy: 0, weapon: 'Pulse', hit: [], damage: 1, life: 1 })
-    step(m, 260)
+    step(m, w === 120 ? 425 : 260)
     if (w === 120) assert.equal(m.state, 'won')
     else assert.equal(m.checkpoint.wave, w + 1)
   }
@@ -349,7 +349,7 @@ test('crowded arena defers attacks without cancelling hazards', () => {
   assert.equal(m.eggs.length, 6)
 })
 
-test('boss entry waits for the last kill and a quiet beat and the last victory keeps hazards moving safely', () => {
+test('boss entry waits for the last kill and a quiet beat and the last victory clears hazards before the flyout', () => {
   const m = boundary(11)
   const survivor = spawn(m, 'Armor', 0.4, 1)
   survivor.age = 2
@@ -379,7 +379,8 @@ test('boss entry waits for the last kill and a quiet beat and the last victory k
   step(final, 60)
   assert.equal(final.eggs.length, 0)
   assert.equal(final.pilot.lives, lives)
-  step(final, 210)
+  assert.equal(final.state, 'flying')
+  step(final, 365)
   assert.equal(final.state, 'won')
 })
 
