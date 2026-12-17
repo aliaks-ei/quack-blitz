@@ -23,7 +23,7 @@ function volume(key: string, fallback: number) {
   return Number.isInteger(value) && value >= 0 && value <= 100 ? value : fallback
 }
 
-export type Screen = 'home' | 'play' | 'pause' | 'settings' | 'saves' | 'help' | 'hangar' | 'dead' | 'won'
+export type Screen = 'home' | 'play' | 'pause' | 'leave' | 'settings' | 'saves' | 'help' | 'hangar' | 'dead' | 'won'
 
 function progress({ ship, skin, trail, ...career }: Profile) {
   return JSON.stringify(career)
@@ -325,6 +325,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
         if (e.code === 'Escape' || e.code === 'KeyP') {
           if (screen.value === 'play') pause()
           else if (screen.value === 'pause') show('play')
+          else if (screen.value === 'leave') show('pause')
           else if (['settings', 'saves', 'help', 'hangar'].includes(screen.value)) back()
           else if (screen.value !== 'home') home()
         }

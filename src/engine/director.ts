@@ -239,6 +239,7 @@ function route(m: Mission, gold: boolean) {
       return
     }
     squad(m)
+    m.goldClearTime = 0
     m.nextSpawn = 7
     return
   }
@@ -279,7 +280,8 @@ export function direct(m: Mission, dt: number, elapsed = dt) {
     time = m.age
   // The boss defeat slow-motion effect should not extend the next wave's entrance.
   const entrance = !m.squads && m.slow > 0 ? elapsed : dt
-  m.nextSpawn -= entrance
+  // Freeze slows the ducks, but Golden Rush has a fixed wave clock.
+  m.nextSpawn -= stage === 'Golden rush' ? elapsed : entrance
   m.nextEgg -= entrance
   if (boss && !m.squads && m.nextSpawn <= 0) {
     spawn(m, 'Boss', 0)

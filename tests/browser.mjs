@@ -262,6 +262,7 @@ async function run(browserType, phone) {
     await snap('modern')
     await page.keyboard.press('Escape')
     await click('Main menu')
+    await click('Leave')
     assert.equal((await career()).checkpoint.wave, 1)
     await page.reload()
     await btn('Continue').waitFor()
@@ -269,6 +270,7 @@ async function run(browserType, phone) {
     await click('Continue')
     await page.keyboard.press('p')
     await click('Main menu')
+    await click('Leave')
     const campaign = (await career()).checkpoint
     await click('Hangar')
     await click('Daily')
@@ -277,6 +279,7 @@ async function run(browserType, phone) {
     assert.match(await page.locator('.wave').textContent(), /daily/i)
     await click('Pause')
     await click('Main menu')
+    await click('Leave')
     assert.deepEqual((await career()).checkpoint, campaign)
     await checkSave(page, click, btn, career, snap, phone)
     await checkBackups(page, click, btn, career, snap, phone)
@@ -327,6 +330,7 @@ async function run(browserType, phone) {
         await snap('wave-' + wave)
         await click('Pause')
         await click('Main menu')
+        await click('Leave')
       }
       await click('Hangar')
       await click('Galaxy')

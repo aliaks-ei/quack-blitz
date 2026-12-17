@@ -70,6 +70,7 @@ export class Mission {
   medals = 0
   hits = 0
   killCharge = 0
+  goldClearTime = 0
   routes = [0, 0, 0]
   previous?: Level
   get beforeBoss() {
@@ -224,7 +225,7 @@ export class Mission {
     this.pilot = { ...start }
     this.checkpoint = { ...start }
     this.lane = this.p.x = width / 2
-    this.p.y = height - 50
+    this.p.y = min(height - 50, this.bottom)
     this.level = levelInfo(start.wave, start.day)
     this.begin()
   }
@@ -238,7 +239,8 @@ export class Mission {
     return max(this.boss && this.level.galaxy === 9 ? min(200, this.height * 0.66) : 153, this.height * 0.48)
   }
   get bottom() {
-    return this.height - 35
+    // Portrait controls take 30 units. Leave room for the ship and shield above them.
+    return this.height - (this.width <= this.height ? 58 : 35)
   }
   hasTarget = (e: Enemy) => targetable(e, this.height)
   get canFire() {
@@ -342,6 +344,7 @@ export class Mission {
     this.level = levelInfo(a.wave, a.day)
     this.hits = this.killCharge = this.lastSize = this.lastSpawn = 0
     this.previewRock = this.missedMark = this.sentCourier = this.utilitySent = false
+    this.goldClearTime = 0
     this.routes = [0, 0, 0]
     this.phaseClean = true
     if (this.level.local === 1 && bonus) {
@@ -886,7 +889,15 @@ export class Mission {
     })
     if (a.lives <= 0) return
     this.pickups(dt)
-    const complete = this.boss ? chief?.kind === 'Boss' && chief.hp <= 0 : this.age >= this.level.duration
+    if (this.level.stage === 'Golden rush' && this.squads) {
+      // Only count empty time after the last active formation has gone.
+      if (this.enemies.some((e) => e.level === this.level && e.kind === 'Gold')) this.goldClearTime = 0
+      else this.goldClearTime += dt
+      if (this.squads < 3 && this.goldClearTime >= 0.6 - 1e-8) this.nextSpawn = 0
+    }
+    const complete = this.boss
+      ? chief?.kind === 'Boss' && chief.hp <= 0
+      : this.age >= this.level.duration || (this.squads === 3 && this.goldClearTime >= 1.5 - 1e-8)
     if (!this.victoryTime && complete) {
       if (!this.beforeBoss) this.finish()
       else if (!this.enemies.length && !this.eggs.length && !this.beams.length) {
