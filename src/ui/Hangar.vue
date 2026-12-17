@@ -158,11 +158,12 @@ function cancelConfirmation(event: KeyboardEvent) {
       </template>
     </div>
     <div class="panel-actions">
-      <button class="back" @click="close">Back</button>
+      <button class="back" aria-label="Back" @click="close">Back</button>
       <button
         v-if="tab === 0 && !preview"
         ref="opener"
         class="primary compact preview-action"
+        aria-label="Preview ships"
         @click="openPreview"
       >
         Preview ships
