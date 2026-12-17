@@ -273,19 +273,54 @@ export function moveShot(m: Mission, s: Shot, dt: number) {
   }
   return (s.life -= dt) > 0 && s.y > -24 && s.x > -24 && s.x < m.width + 24
 }
+// Each wing is inset from its painted tip. Rotate offsets with the ship.
+const wingCenters = [
+  [10.8, 6],
+  [12, 3],
+  [11, 2],
+  [11, 3]
+]
+function hull(m: Mission) {
+  const [span, height] = wingCenters[m.pilot.ship]
+  const c = cos(m.p.tilt),
+    s = sin(m.p.tilt),
+    pc = cos(m.previousTilt),
+    ps = sin(m.previousTilt)
+  return [0, -1, 1].map((side) => {
+    const dx = side * span * c - abs(side) * height * s
+    const dy = side * span * s + abs(side) * height * c
+    return {
+      now: { x: m.p.x + dx, y: m.p.y + dy },
+      prev: {
+        x: m.lastPilot.x + side * span * pc - abs(side) * height * ps,
+        y: m.lastPilot.y + side * span * ps + abs(side) * height * pc
+      },
+      radius: side ? 3.6 : 5
+    }
+  })
+}
 export function beamX(b: Beam, y: number) {
-  return b.x + (y - 30) * Math.tan(b.angle)
+  return b.x + (y - (b.y ?? 30)) * Math.tan(b.angle)
 }
 export function incoming(m: Mission, dt: number) {
   const p = m.p,
     prev = m.lastPilot
+  const parts = hull(m)
   for (const e of m.enemies) {
     if (e.age < 0 || e.hp <= 0 || e.role === 'echo') continue
-    const t = sweep(prev, p, e, e.w + 5, e.h + 5, e.prev)
+    let t = Infinity,
+      contact = p as Point
+    for (const part of parts) {
+      const hit = sweep(part.prev, part.now, e, e.w + part.radius, e.h + part.radius, e.prev)
+      if (hit < t) {
+        t = hit
+        contact = lerp(part.prev, part.now, hit)
+      }
+    }
     if (t === Infinity) continue
     const v = { x: p.x - e.x, y: p.y - e.y }
     const kind = e.kind === 'Rock' ? 'rock' : e.kind === 'Mine' ? 'mine' : 'body'
-    m.damage(kind, lerp(lerp(prev, p, t), e, 6 / (e.w + 5)), e.id, v)
+    m.damage(kind, lerp(contact, e, 3 / (e.w + 5)), e.id, v)
     if (kind === 'mine') {
       m.burst(e, '#ff9944')
       e.hp = 0
@@ -310,7 +345,11 @@ export function incoming(m: Mission, dt: number) {
         : egg && !p.immune && m.haloReady && from.y <= prev.y && b.vy > 0
           ? 19
           : 10
-    const t = sweep(from, b, p, radius, radius, prev)
+    let t = sweep(from, b, p, radius, radius, prev)
+    if (radius === 10)
+      for (const wing of parts) {
+        if (wing.radius < 5) t = min(t, sweep(from, b, wing.now, wing.radius + 4, wing.radius + 4, wing.prev))
+      }
     if (t !== Infinity && !(egg && m.blink)) {
       const at = lerp(from, b, t)
       m.damage(b.kind ?? 'egg', at, b.id!, { x: b.vx, y: b.vy })
@@ -321,7 +360,7 @@ export function incoming(m: Mission, dt: number) {
       egg &&
       !b.near &&
       b.y > p.y + 3 &&
-      distance(b, p) < 18 ** 2 &&
+      parts.some((part) => distance(b, part.now) < (part.radius + 13) ** 2) &&
       !p.immune &&
       !m.blink &&
       !m.defeatTime &&
@@ -345,14 +384,21 @@ export function incoming(m: Mission, dt: number) {
   compact(m.beams, (b) => {
     m.track(b)
     b.prev = { x: b.x, y: b.y ?? 30 }
-    const before = beamX(b, prev.y) - prev.x
+    const oldAngle = b.angle
     b.age += dt
     if (b.age > 0.9 && b.age < (b.duration ?? 1.65)) {
       b.angle += b.spin * dt
       b.x += (b.vx ?? 0) * dt
-      const after = beamX(b, p.y) - p.x
-      if (p.y >= (b.y ?? 30) && (abs(after) < (b.radius ?? 4) + 5 || before * after < 0))
-        m.damage('beam', { x: clamp(p.x + after, p.x - 7, p.x + 7), y: p.y }, b.id!, { x: -after, y: 1 })
+      for (const part of parts) {
+        const { now, prev } = part
+        if (now.y < (b.y ?? 30)) continue
+        const before = b.prev.x + (prev.y - b.prev.y) * Math.tan(oldAngle) - prev.x
+        const after = beamX(b, now.y) - now.x
+        if (abs(after) < (b.radius ?? 4) + part.radius || before * after < 0) {
+          m.damage('beam', now, b.id!, { x: -after, y: 1 })
+          break
+        }
+      }
     }
     if (b.age < (b.duration ?? 1.65)) return true
     m.end(b, 'expired')

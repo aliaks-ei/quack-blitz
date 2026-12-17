@@ -132,7 +132,7 @@ export async function checkBackups(page, click, btn, career, snap, phone, menuLo
   await btn('Continue').waitFor()
   await btn('Mute').waitFor()
   await click('Settings')
-  assert.equal(await btn('Pixel').getAttribute('aria-pressed'), 'true')
+  assert.equal(await btn('Retro').getAttribute('aria-pressed'), 'true')
   await click('Done')
   await click('Continue')
   await page

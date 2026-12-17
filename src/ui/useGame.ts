@@ -23,7 +23,17 @@ function volume(key: string, fallback: number) {
   return Number.isInteger(value) && value >= 0 && value <= 100 ? value : fallback
 }
 
-export type Screen = 'home' | 'play' | 'pause' | 'leave' | 'settings' | 'saves' | 'help' | 'hangar' | 'dead' | 'won'
+export type Screen =
+  | 'home'
+  | 'play'
+  | 'pause'
+  | 'leave'
+  | 'settings'
+  | 'saves'
+  | 'help'
+  | 'hangar'
+  | 'dead'
+  | 'won'
 
 function progress({ ship, skin, trail, ...career }: Profile) {
   return JSON.stringify(career)
@@ -34,6 +44,12 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   let snapshot = latestCareer()
   const { profile, settings } = reactive(readCareer(snapshot))
   const { modern, audio, soundtrack, reduced } = toRefs(settings)
+  const steering = ref<'auto' | 'keyboard' | 'mouse'>('auto')
+  const practice = ref<number | null>(null)
+  let suspended: Mission | null = null
+  let replay = false
+  let savedWin: Mission | null = null
+  let taught = !!load('trained') || !!profile.checkpoint || !!profile.kills
   const screen = ref<Screen>('home')
   const previews = ref<string[]>([])
   const waveFill = ref<HTMLDivElement | null>(null)
@@ -54,9 +70,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     if (!visible.value || !audio.value || !soundtrack.value) return null
     if (!game.value) return menu
     if (game.value.bossDelay) return null
-    return screen.value === 'play'
-      ? battleTrack(game.value.level.galaxy, game.value.boss)
-      : null
+    return screen.value === 'play' ? battleTrack(game.value.level.galaxy, game.value.boss) : null
   })
   // Decode the finale music during the preceding wave, even offline.
   watch(
@@ -93,6 +107,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   let host: ReturnType<typeof runtime>
   let baseline: Checkpoint | null = null
   let opener = ''
+  let helpParent: Screen = 'home'
   function apply(data: SaveData) {
     const resize = modern.value !== data.settings.modern
     Object.assign(profile, data.profile)
@@ -137,6 +152,11 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   }
   function remember(m: Mission, won = false) {
     if (synchronize()) return false
+    if (m.lesson || m.practice || savedWin === m) return true
+    if (m.finale || won) {
+      savedWin = m
+      won = true
+    }
     const a = m.pilot
     if (baseline) {
       profile.kills += a.kills - baseline.kills
@@ -160,7 +180,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
       profile.best = Math.max(profile.best, a.score)
       profile.highest = Math.max(profile.highest, a.wave - (won ? 0 : 1))
       profile.unlocked = Math.max(profile.unlocked, m.level.galaxy)
-      profile.checkpoint = won ? null : { ...m.checkpoint }
+      profile.checkpoint = won || m.defeatTime || !a.lives ? null : { ...m.checkpoint }
     }
     persist()
     return true
@@ -169,11 +189,13 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     screen.value = next
     host.reset()
     notice.value = ''
-    if (next === 'play') (document.activeElement as HTMLElement)?.blur()
+    if (next === 'leave') nextTick(() => document.getElementById('cancel-exit')?.focus())
+    else if (next === 'play') (document.activeElement as HTMLElement)?.blur()
     else if (next !== 'home')
       nextTick(() => document.querySelector<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true }))
   }
   function open(which: 'settings' | 'help' | 'hangar') {
+    if (screen.value === 'settings' && which === 'help') helpParent = previous
     previous = screen.value
     opener = { settings: 'Settings', help: 'How to play', hangar: 'Hangar' }[which]
     sound('click')
@@ -185,6 +207,11 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
       nextTick(() => document.getElementById('save-data')?.focus({ preventScroll: true }))
       return
     }
+    if (screen.value === 'help' && previous === 'settings') {
+      previous = helpParent
+      show('settings')
+      return
+    }
     show(previous)
     nextTick(() =>
       document.querySelector<HTMLElement>('[aria-label="' + opener + '"]')?.focus({ preventScroll: true })
@@ -192,20 +219,46 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   }
   function refresh(m: Mission) {
     game.value = m
-    if (m.pilot.gun === 15) profile.maxGun = true
+    if (m.lesson === 6 && m.lessonTime > 0.75) return finishLesson()
+    if (!m.practice && !m.lesson && m.pilot.gun === 15) profile.maxGun = true
     triggerRef(game)
     if (m.state !== 'flying' && remember(m, m.state === 'won')) show(m.state)
   }
-  function launch(checkpoint?: Checkpoint, galaxy = 0, daily = false) {
+  function tutorial(manual = true) {
+    replay = manual
+    suspended = game.value
+    if (suspended) steering.value = host.steering
+    host.launch(fresh(profile), false, true)
+    show('play')
+  }
+  function finishLesson() {
+    taught = true
+    save('trained', '1')
+    if (!replay) {
+      const mode = host.steering
+      launch()
+      host.steer(mode)
+    } else if (suspended) {
+      const run = suspended
+      suspended = null
+      host.resume(run)
+      host.steer(steering.value)
+      show('pause')
+    } else home()
+  }
+  function launch(checkpoint?: Checkpoint, galaxy = 0, daily = false, training = false) {
     if (synchronize()) return
     unlock()
+    practice.value = training ? galaxy : null
+    savedWin = null
+    if (!checkpoint && !daily && !training && !taught) return tutorial(false)
     const { ship, skin, trail } = profile
     const start = checkpoint
       ? { ...checkpoint, ship, skin, trail }
       : fresh({ ship, skin, trail }, galaxy * perGalaxy + 1, daily ? utcDay() : 0)
     if (daily) start.ship = 0
     baseline = { ...start }
-    host.launch(start)
+    host.launch(start, training)
     if (!remember(game.value!)) return
     show('play')
     sound('go')
@@ -213,13 +266,17 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   function retry() {
     const c = game.value!.checkpoint
     if (c.day) launch(undefined, 0, true)
-    else launch(c)
+    else if (practice.value !== null) launch(undefined, practice.value, false, true)
+    else launch()
   }
   function pause() {
     if (screen.value !== 'play') return
+    if (game.value?.finale || game.value?.defeatTime || game.value?.lesson) return
+    steering.value = host.steering
     if (remember(game.value!)) show('pause')
   }
   function home() {
+    suspended = savedWin = null
     game.value = null
     baseline = null
     host.home()
@@ -320,6 +377,13 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
       (e) => {
         if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return
         unlock()
+        if (screen.value === 'play' && game.value?.finale && ['Escape', 'Space', 'Enter'].includes(e.code)) {
+          e.preventDefault()
+          game.value.state = 'won'
+          refresh(game.value)
+          return
+        }
+        if (screen.value === 'play' && game.value?.lesson && e.code === 'Escape') return finishLesson()
         if (e.code === 'KeyQ' && screen.value === 'play') game.value?.swapWeapon()
         if (e.code === 'KeyM') toggleAudio()
         if (e.code === 'Escape' || e.code === 'KeyP') {
@@ -336,7 +400,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
         ) {
           e.preventDefault()
           if (screen.value === 'home') launch(profile.checkpoint ?? undefined)
-          else if (screen.value === 'play') game.value!.activate()
+          else if (screen.value === 'play' && !game.value!.lesson) game.value!.activate()
           else if (screen.value === 'pause') show('play')
           else if (screen.value === 'dead') retry()
           else if (screen.value === 'won') home()
@@ -351,6 +415,19 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     host.destroy()
   })
   return {
+    tutorial,
+    finishLesson,
+    steering,
+    steer(mode: typeof steering.value) {
+      steering.value = mode
+      host.steer(mode)
+    },
+    skipVictory() {
+      if (game.value?.finale) {
+        game.value.state = 'won'
+        refresh(game.value)
+      }
+    },
     game,
     screen,
     profile,

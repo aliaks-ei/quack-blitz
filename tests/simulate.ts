@@ -44,9 +44,11 @@ for (; n < 60 * 60 * 130 && m.state !== 'won'; n++) {
     }
     ++attempts
     retries[m.pilot.wave] = (retries[m.pilot.wave] || 0) + 1
-    m = new Mission(m.checkpoint, w, h)
+    // This is a wave coverage harness. Real campaign losses clear the checkpoint.
+    if (process.argv.includes('--single-run')) break
+    m = new Mission({ ...m.checkpoint, lives: 3 }, w, h)
   }
-  if (m.defeatTime) {
+  if (m.defeatTime || m.finale) {
     m.tick(input)
     continue
   }
@@ -89,6 +91,10 @@ for (; n < 60 * 60 * 130 && m.state !== 'won'; n++) {
     const retry = retries[m.pilot.wave] || 0
     const row = h - 46 - (retry % 9) * 5
     let aim = boss ? boss.x + (speed * (row - boss.y)) / Math.max(335, h * 1.18) : (loot?.x ?? foe?.x ?? p.x)
+    if (boss && m.level.galaxy === 8 && retry) {
+      // Lead a fast horizontal reversal less aggressively on subsequent attempts.
+      aim -= speed * (row - boss.y) / Math.max(335,h*1.18) * (Math.floor(retry/9) * 0.2)
+    }
     if (!boss && retry >= 2) {
       const offset = retry % 5
       aim = w * (0.5 + 0.39 * Math.sin(m.age * (0.35 + offset * 0.17) + retry))
@@ -137,8 +143,17 @@ for (; n < 60 * 60 * 130 && m.state !== 'won'; n++) {
         let at = egg.x + eta * egg.vx
         if (egg.bounce && at < 5) at = 10 - at
         if (egg.bounce && at > w - 5) at = 2 * w - 10 - at
-        avoid(at, eta, 19)
-        if (eta > p.immune - 0.1 && eta < 0.45 && Math.abs(at - pos) < 16) cost += 1600
+        // With angled volleys a wing can clip a bolt just before or after
+        // it reaches the pilot's row. Predict the entire crossing.
+        if (m.level.galaxy === 8 && boss && eta > p.immune - .1 && eta < .8) {
+          for (let t = Math.max(0, eta - .11); t <= eta + .11; t += .025) {
+            const pilot = p.x + Math.sign(pos-p.x)*Math.min(Math.abs(pos-p.x), reach*t)
+            const separation = Math.hypot((egg.x+egg.vx*t-pilot)/21, (egg.y+egg.vy*t-row)/15)
+            cost += Math.max(0,1.3-separation)*1800
+          }
+        }
+        avoid(at, eta, 24)
+        if (eta > p.immune - 0.1 && eta < 0.45 && Math.abs(at - pos) < 21) cost += 1600
         if (eta > p.immune - 0.1 && eta < 0.29 && (at - p.x) * (at - pos) < 0) cost += 1500
       }
       if (lanes.length) cost += Math.abs(aim - pos) * 1.3
@@ -147,8 +162,8 @@ for (; n < 60 * 60 * 130 && m.state !== 'won'; n++) {
         if (enemy.kind === 'Rock') {
           const eta = (row - enemy.y) / (h * rockSpeed(enemy))
           const x = rockX(enemy, w / 2, m.span, enemy.age + eta)
-          avoid(x, eta, 24)
-          if (eta > -0.2 && eta < 0.23) avoid(enemy.x, 0.14, 24)
+          avoid(x, eta, enemy.w + 20)
+          if (eta > -0.26 && eta < 0.28) avoid(enemy.x, 0.14, enemy.w + 19)
         }
         if (enemy.dive >= 0 && enemy.y > row - 85 && enemy.y < row + 20 && Math.abs(enemy.target - pos) < 30)
           cost += 2000
@@ -181,6 +196,19 @@ for (; n < 60 * 60 * 130 && m.state !== 'won'; n++) {
       if (live) x = live.x + (p.x > live.x ? edge : -edge)
       else if (Math.abs(p.x - next.x) < edge) x = next.x + (p.x > next.x ? edge : -edge)
       else x = Math.min(w - 18, Math.max(18, aim))
+    }
+    // Follow the moving warning, then cut back behind the beam to fire.
+    if (boss && m.level.galaxy === 9 && m.phase === 2 && lanes.length) {
+      const beam = lanes[0]
+      const direction = Math.sign(beam.vx!)
+      const center = w / 2
+      const margin = (beam.radius ?? 4) + 26
+      if (beam.age < 0.9) x = aim
+      else if ((p.x - beam.x) * direction > 0) {
+        x = center + direction * Math.max((aim - center) * direction, (beam.x - center) * direction + margin)
+      } else {
+        x = center + direction * Math.min((aim - center) * direction, (beam.x - center) * direction - margin)
+      }
     }
     if (boss && m.level.galaxy === 9 && m.phase === 4 && lanes.length && lanes[0].age < 1.38) {
       const b = lanes[0]
@@ -215,7 +243,8 @@ console.log({
     longestGapSeconds: +(longestGap * STEP).toFixed(2),
     courierWaves: [...courierWaves]
   },
-  retries,
+  waveRestarts: retries,
+  uninterrupted: attempts === 0,
   clears,
   hearts,
   near: m.pilot.near,

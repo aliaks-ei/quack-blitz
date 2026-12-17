@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { asset } from './library'
 import Preview from './Preview.vue'
 defineProps<{ reduced: boolean }>()
 const tabs = ['Flying', 'Loot', 'Guns', 'Ships', 'Foes'] as const
@@ -7,7 +8,7 @@ const tab = ref(0)
 const threats = [
   ['Armor', 'Extra hits break the plating'],
   ['Diver', 'Move when you see !'],
-  ['Ninja', 'Dashes across the flock'],
+  ['Ninja', 'Violet arrows point to its next lane'],
   ['Medic', 'Heals injured ducks'],
   ['Mother', 'Stop the hatch before the pink bar empties'],
   ['Gold', 'Clear all three gold formations for a cache'],
@@ -17,12 +18,12 @@ const threats = [
   ['Miner', 'Clear mines before the ring closes'],
   ['Banker', 'Watch for one bounce off the edge'],
   ['Conductor', 'Break the gold links before the volley'],
-  ['Decoy', 'Look for the shadow underneath'],
+  ['Decoy', 'Look for the shadow and violet jump arrows'],
   ['Courier', 'Clear both escorts, then catch the marked gun'],
   ['Beams', 'Faint red lines warn you first'],
   ['Boss', 'Destroy side modules to weaken attacks']
 ]
-defineEmits<{ close: [] }>()
+defineEmits<{ close: []; replay: [] }>()
 </script>
 <template>
   <h2 id="dialog-title">How to play</h2>
@@ -33,21 +34,43 @@ defineEmits<{ close: [] }>()
   </div>
   <div class="panel-body" :key="tab" role="region" :aria-label="tabs[tab]" tabindex="0">
     <div v-if="!tab" class="lessons">
-      <p>
-        <b>Fly and dodge</b>Move with your mouse, arrows, WASD or drag. Your ship fires automatically. Ducks,
-        eggs and loot stay in play as the next wave begins.
+      <p class="lesson-row">
+        <img :src="asset('pulse', 'jpg')" alt="" />
+        <span
+          ><b>Shoot</b>Line up under ducks. Fire is automatic. Clear a green-ringed group for a Power
+          Up.</span
+        >
       </p>
-      <p>
-        <b>Power up</b>Clear the green rings and catch the upgrade. A hit without a shield costs one tier.
+      <p class="lesson-row">
+        <img :src="asset('star', 'jpg')" alt="" />
+        <span><b>Collect</b>Stars add 350 points. Catch the up arrow for a wider Pulse volley.</span>
       </p>
+      <p class="lesson-row">
+        <svg viewBox="0 0 96 52" aria-hidden="true">
+          <ellipse cx="13" cy="27" rx="8" ry="11" fill="#ffefc2" />
+          <path fill="#978ebd" d="M29 20l10-7 12 3 6 14-9 10-16-3z" />
+          <path d="M68 4v44" stroke="#ff7187" stroke-width="2" stroke-dasharray="4 3" />
+          <path d="M86 4v44" stroke="#ff3d61" stroke-width="11" />
+          <path d="M86 4v44" stroke="white" stroke-width="3" />
+        </svg>
+        <span
+          ><b>Avoid</b>Dodge eggs and asteroid fields. Thin red warnings become live beams. Protect your
+          wings.</span
+        >
+      </p>
+      <button class="back" @click="$emit('replay')">Replay tutorial</button>
+      <p><b>Steer</b>Move with arrows, WASD, mouse or touch. Change steering in Pause.</p>
       <p>
         <b>Unleash Blitz</b>Reach 100% with kills and close calls. Press Space or tap Blitz to clear eggs and
         boost your guns.
       </p>
-      <p><b>Swap guns</b>Tap the weapon badge or press Q to switch between Pulse and your latest special. Both share your power level.</p>
       <p>
-        <b>Take a break</b>Esc or P pauses. Retry from the start of the wave. Earn a heart every 50,000
-        points.
+        <b>Swap guns</b>Tap the weapon badge or press Q to switch between Pulse and your latest special. Both
+        share your power level.
+      </p>
+      <p>
+        <b>Take a break</b>Esc or P pauses. Save &amp; exit to restart this wave later. Lose all hearts and
+        the next run starts at wave 1. Earn a heart every 50,000 points.
       </p>
     </div>
     <Preview
@@ -57,7 +80,8 @@ defineEmits<{ close: [] }>()
     />
     <div v-else class="lessons">
       <div v-for="[name, text] in threats" :key="name">
-        <b>{{ name }}</b>{{ text }}
+        <b>{{ name }}</b
+        >{{ text }}
       </div>
     </div>
   </div>

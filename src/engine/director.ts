@@ -402,7 +402,15 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
   if (e.kind === 'Rock') {
     follow(rockX(e, c, s, t), -36 + t * h * rockSpeed(e))
     if (e.split && e.y > h * 0.33) {
-      for (const vx of [-56, 56])
+      const toward = Math.sign(m.previousGap - e.x)
+      const shards =
+        e.level.galaxy === 9 && stage === 'Boss'
+          ? [0.45, 0.8].map((f) => {
+              const target = e.x + toward * Math.abs(m.previousGap - e.x) * f
+              return (Math.abs(target - m.gap) < 46 ? 0 : target - e.x) * 0.8
+            })
+          : [-56, 56]
+      for (const vx of shards)
         m.eggs.push({
           x: e.x,
           y: e.y,
@@ -433,8 +441,7 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
     return
   }
   if (e.kind === 'Courier' && e.slot === undefined) {
-    follow(c + s * 0.38 * sin((t - 3) * PI / 6),
-      79 + sin(t * 2) * 16 - 120 * max(0, 1 - t) ** 3)
+    follow(c + s * 0.38 * sin(((t - 3) * PI) / 6), 79 + sin(t * 2) * 16 - 120 * max(0, 1 - t) ** 3)
     return
   }
   if (e.kind === 'Mine') {
@@ -463,16 +470,13 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
 
   if (e.slot !== undefined) {
     const cols = s < 300 ? 6 : 8
-    follow(c + ((e.slot % cols + 0.5) / cols - 0.5) * s + sin(t * 2) * 5,
-      44 + Math.floor(e.slot / cols) * min(27, h * 0.08) + sin(t * 2 + e.id) * 4)
+    follow(
+      c + (((e.slot % cols) + 0.5) / cols - 0.5) * s + sin(t * 2) * 5,
+      44 + Math.floor(e.slot / cols) * min(27, h * 0.08) + sin(t * 2 + e.id) * 4
+    )
     return
   }
-  const active =
-    e.level === m.level &&
-    m.canFire &&
-    e.y >= 30 &&
-    !m.victoryTime &&
-    (!m.boss || m.age > 1.3)
+  const active = e.level === m.level && m.canFire && e.y >= 30 && !m.victoryTime && (!m.boss || m.age > 1.3)
   if (e.kind === 'Sniper' && e.cool > 0.55) e.target = m.p.x
   if (active && e.kind === 'Conductor' && e.cool < 0.9 && !e.links)
     e.links = m.enemies

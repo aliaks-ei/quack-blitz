@@ -119,7 +119,12 @@ export function force(m: Mission) {
   const x = m.p.x,
     c = m.width / 2
   if (m.level.galaxy === 9 && m.phase === 2) return clamp((c - x) * 0.78, -85, 85)
-  if (m.level.galaxy === 6 && live(m).some((e) => e.side === Math.sign(x - c))) return m.polarity * 56
+  if (
+    m.level.galaxy === 6 &&
+    (m.phase === 1 || m.nextEgg < 1.55) &&
+    live(m).some((e) => e.side === Math.sign(x - c))
+  )
+    return m.polarity * 56
   return 0
 }
 function projectile(
@@ -137,7 +142,7 @@ function wall(m: Mission) {
   const g = m.level.galaxy,
     parts = live(m),
     c = m.width / 2
-  const opening = max(47, m.span * 0.12) + (g === 0 ? (2 - parts.length) * 13 : 0)
+  const opening = max(47, m.span * (g === 0 ? 0.15 : 0.12)) + (g === 0 ? (2 - parts.length) * 13 : 0)
   const count = Math.floor(m.span / 26)
   for (let i = 0; i < count; i++) {
     const x = c + m.span * ((i + 0.5) / count - 0.5)
@@ -154,6 +159,7 @@ function wall(m: Mission) {
   if (g === 0 && m.phase === 2 && m.attack % 2 === 0 && m.enemies.length < 7) {
     const e = spawn(m, 'Diver', -0.25, 1)
     e.target = m.previousGap
+    e.cool = 0.8
     e.links = [m.enemies[0].id]
   }
 }
@@ -199,6 +205,7 @@ export function attack(m: Mission, e: Enemy) {
       const vent = parts[b % max(1, parts.length)]
       for (const p of parts) p.hot = p === vent
       if (vent) {
+        if (phase === 2 && parts.length > 1) m.nextEgg = 1.93
         beam(vent.x, -vent.side * 0.39, 4, vent.id)
         if (phase === 2 && parts.length === 1) {
           beam(vent.x - vent.side * 30, vent.side * 0.3, 4, vent.id, 2.4)
@@ -213,19 +220,23 @@ export function attack(m: Mission, e: Enemy) {
       const nests = parts.filter((p) => p.role === 'nest')
       if (m.enemies.length < 9)
         for (const [i, p] of nests.entries())
-          if (phase === 1 || i === b % nests.length) p.hatch = 0.72 + i * 0.55
+          if (phase === 1 || i === b % nests.length) p.hatch = (phase === 2 ? 0.94 : 0.72) + i * 0.55
       fan(e.x, e.y, phase + 1, side * 0.3)
       break
     }
     case 3: {
       if (phase === 2 && b % 4 === 0) m.polarity *= -1
-      m.beat = (m.beat + 3 + m.polarity) % 3
+      if (phase !== 2 || b % 4) m.beat = (m.beat + 3 + m.polarity) % 3
       beam(c + (m.beat - 1) * s * 0.31, 0, s * 0.088, undefined, 1.48)
       m.nextEgg = 1.26
       break
     }
     case 4: {
       const a = sin(b * 0.64) * 0.65 * m.polarity
+      if (phase === 2 && parts.length && b % 3 === 0) {
+        m.polarity *= -1
+        m.window = 0.78
+      }
       fan(e.x, e.y, phase + 2, a, 'shard')
       m.nextEgg = 1.18
       break
@@ -233,8 +244,14 @@ export function attack(m: Mission, e: Enemy) {
     case 5: {
       // Paint the complement of the safe shadows. All strips travel together.
       const offset = side * s * 0.09
-      const safe = parts.length === 2 ? [c - s * 0.23, c + s * 0.23] : [c + offset]
-      const half = max(44, s * 0.14)
+      const fork = parts.length === 2 || (phase === 2 && b % 3 === 1)
+      const safe = fork ? [c - s * 0.23, c + s * 0.23] : [c + offset]
+      if (fork && phase === 2) {
+        m.gap = c - side * s * 0.23
+        m.window = 2.1
+        m.nextEgg = 2.48
+      }
+      const half = max(phase === 2 ? 39 : 44, s * 0.14)
       let left = c - s * 0.65
       for (const x of [...safe, c + s * 0.65 + half]) {
         if (x - half > left)
@@ -260,14 +277,20 @@ export function attack(m: Mission, e: Enemy) {
       const arm = parts[b % max(1, parts.length)]
       if (arm && !m.beams.some((v) => v.owner === arm.id)) {
         arm.target = c + side * s * 0.24
-        beam(arm.target, 0, 10, arm.id, phase === 2 && b % 2 ? 60 : 2.1)
+        const pin = phase === 2 && b % 2 && parts.length === 2
+        beam(arm.target, 0, 10, arm.id, pin ? 5.2 : 2.1)
+        if (phase === 2 && parts.length === 2) m.nextEgg = 1.58
       } else fan(e.x, e.y, 3, side * 0.21)
       break
     }
     case 8: {
       const lane = clamp(Math.atan2(m.p.x - e.x, m.p.y - e.y), -0.55, 0.55)
       fan(e.x, e.y, 3, lane, 'bolt')
-      if (phase === 2 && b > 1) for (const echo of parts) fan(echo.x, echo.y, 1, e.target, 'bolt')
+      if (phase === 2 && b > 1)
+        for (const echo of parts) {
+          echo.target = e.target
+          echo.hatch = 0.68
+        }
       e.target = lane
       m.polarity *= -1
       break
@@ -278,12 +301,13 @@ export function attack(m: Mission, e: Enemy) {
         m.nextEgg = 1.8
       }
       if (phase === 2) {
-        for (const d of [-1, 1]) beam(c + d * s * 0.29, -d * 0.2, s * 0.045)
-        m.nextEgg = 1.95
+        // Sweep across center, with an outside escape on either side.
+        beam(c - side * s * 0.22, 0, s * 0.04, undefined, 2.15, side * s * 0.352)
+        m.nextEgg = 2.95
       }
       if (phase === 3) {
         mark()
-        const rock = spawn(m, 'Rock', side * 0.29)
+        const rock = spawn(m, 'Rock', m.gap > c ? -0.29 : 0.29)
         rock.w = rock.h = 22
         rock.hp = rock.max = 4
         rock.split = true
@@ -331,6 +355,10 @@ export function position(m: Mission, e: Enemy, dt: number) {
   }
   if (e.hatch !== undefined && (e.hatch -= dt) <= 0) {
     e.hatch = undefined
+    if (e.role === 'echo') {
+      projectile(m, e.x, e.y, m.height * 0.41 * sin(e.target), m.height * 0.41 * cos(e.target), 'bolt')
+      return
+    }
     if (e.hp > 0 && chief.hp > 0 && m.enemies.length < 10) {
       const child = spawn(m, 'Chick', e.side * 0.31, 1, m.attack % 6)
       Object.assign(child, { age: 1, x: e.x, y: e.y, rejoining: true, source: String(e.id) })

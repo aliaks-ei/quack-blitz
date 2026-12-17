@@ -1,4 +1,5 @@
 import { fleet } from './masters'
+import { beamX } from '../engine/combat'
 import { guarded } from '../engine/finales'
 import { shielded } from '../engine/director'
 import { colors, trails, weaponSymbols } from '../engine/content'
@@ -175,6 +176,15 @@ export function createRenderer(canvas, invalidate = () => {}) {
       for (const d of [-1, 1]) for (let i = 0; i < 5; i++) box(x + d * 37, 49 + i * 9, 2, 4, gold)
     }
     const i = m.level.galaxy
+    if (i === 5 && m.phase === 2 && m.window) label('HERE', m.gap, 50, ice)
+    if (i === 4 && m.phase === 2 && m.window) {
+      const chief = m.enemies[0]
+      if (chief)
+        for (let j = -1; j <= 1; j++) {
+          const a = sin((m.attack + 1) * 0.64) * 0.65 * m.polarity + j * 0.27
+          for (let d = 20; d < 90; d += 10) orb(chief.x + d * sin(a), chief.y + d * cos(a), 1.2, ice)
+        }
+    }
     if (i === 3 && m.beams.length) {
       for (const lane of [-1, 0, 1]) {
         const x = m.width / 2 + lane * m.span * 0.31
@@ -188,7 +198,12 @@ export function createRenderer(canvas, invalidate = () => {}) {
         const x = m.width / 2 + d * m.span * 0.36,
           y = m.height * 0.48
         if (i === 6 && !m.enemies.some((e) => e.role === 'claw' && e.side === d)) continue
-        const dir = i === 9 ? -d : m.polarity
+        const dir =
+          i === 9
+            ? -d
+            : i === 3 && m.phase === 2 && m.attack % 4 === 3 && m.nextEgg < 0.55
+              ? -m.polarity
+              : m.polarity
         for (const off of [-5, 5]) {
           stroke(x + off, y - 5, x + off + dir * 6, y, ice, 2)
           stroke(x + off, y + 5, x + off + dir * 6, y, ice, 2)
@@ -212,15 +227,19 @@ export function createRenderer(canvas, invalidate = () => {}) {
         ctx.save()
         ctx.globalAlpha = 0.52
         art.boss(8, x, y, 450 * 0.354)
+        if (e.hatch)
+          for (let d = 20; d < m.height; d += 12) orb(x + d * sin(e.target), y + d * cos(e.target), 1.6, ice)
         ctx.restore()
         return
       }
       const r = e.w
+      if (e.role === 'vent' && !e.hot && m.phase === 2 && m.nextEgg < 0.68) orb(x, y, r + 3, null, gold, 2)
       if (e.hatch || (e.hot && e.role === 'vent')) glow(x, y, 25, c, 0.85)
       orb(x, y, r, ink, c, 1.6)
       if (e.role === 'nest' || e.role === 'decoy') {
         stamp(g.egg, x, y, 1.5)
         if (e.hatch) {
+          box(x - 10, y - 17, 20 * min(1, e.hatch / 0.94), 2, gold)
           orb(x, y, 12 + 2 * sin(13 * t), null, gold, 1.6)
           stroke(x - 3, y, x + 2, y + 3, ink, 1.5)
         }
@@ -228,8 +247,26 @@ export function createRenderer(canvas, invalidate = () => {}) {
         for (let j = -1; j <= 1; j++) stroke(x - 6, y + j * 4, x + 6, y + j * 4, c, 2)
       } else if (e.role === 'scepter')
         g.shape([x - 7, y - 4, x - 3, y, x, y - 6, x + 3, y, x + 7, y - 4, x + 5, y + 5, x - 5, y + 5], c)
-      else if (e.role === 'seal') g.shape([x, y - r * 0.8, x + r * 0.6, y, x, y + r * 0.8, x - r * 0.6, y], c)
-      else orb(x, y, r * 0.54, c, white)
+      else if (e.role === 'seal') {
+        const locked = m.enemies[0].hp <= m.enemies[0].max * 0.7 + 1e-6
+        glow(x, y, r * 1.6, c, locked ? 0.95 : 0.48)
+        orb(x, y, r * 0.68, '#ed334c', gold, 1.4)
+        orb(x, y, r * 0.3, white)
+        for (let j = 0; j < 8; j++) {
+          const a = (j * PI) / 4
+          stroke(x + r * 0.76 * cos(a), y + r * 0.76 * sin(a), x + r * cos(a), y + r * sin(a), '#bccaf2', 2)
+        }
+        for (const dx of [-1, 1])
+          for (const dy of [-1, 1]) {
+            const u = x + dx * (r + 2),
+              v = y + dy * (r + 2)
+            const accent = locked ? gold : '#62ffbd'
+            stroke(u, v, u - dx * 5, v, accent, 2)
+            stroke(u, v, u, v - dy * 5, accent, 2)
+          }
+        for (let j = 1; j <= 3; j++)
+          if (e.hp <= (e.max * j) / 4) stroke(x, y, x + r * cos(j * 2), y + r * sin(j * 2), ink, 1.6)
+      } else orb(x, y, r * 0.54, c, white)
       box(x - 9, y + r + 2, (18 * e.hp) / e.max, 1.5, c)
     } else if (kind === 'Rock') {
       const meteor = e.level.stage === 'Meteors'
@@ -267,9 +304,25 @@ export function createRenderer(canvas, invalidate = () => {}) {
         ctx.restore()
         disc(x, y + 12, 11, 2, ink)
       }
-      if ((kind === 'Ninja' || kind === 'Decoy') && e.cool < 0.65 && e.level === m.level) {
-        orb(x, y, 14, null, '#d390ff', 1)
-        orb(m.width / 2 + (e.lane >= 0 ? -0.3 : 0.3) * m.span, y, 12, null, '#d390ff', 1.5)
+      if (
+        (kind === 'Ninja' || kind === 'Decoy') &&
+        e.cool < 0.65 &&
+        e.level === m.level &&
+        m.canFire &&
+        e.y >= 30 &&
+        !m.victoryTime &&
+        (!m.boss || m.age > 1.3)
+      ) {
+        const sign = e.lane >= 0 ? -1 : 1
+        const destination = m.width / 2 + sign * 0.3 * m.span
+        ctx.save()
+        ctx.globalAlpha = 0.42
+        stamp(g.scout, destination, y, 0.31)
+        ctx.restore()
+        for (const step of [17, 23]) {
+          const start = x + sign * step
+          for (const dy of [-4, 4]) stroke(start, y + dy, start + sign * 4, y, '#d390ff', 1.8)
+        }
       }
       const fear = m.pilot.gun === 15 && kind !== 'Gold'
       if (kind === 'Gold') glow(x, y, 21, gold, 0.78)
@@ -304,8 +357,7 @@ export function createRenderer(canvas, invalidate = () => {}) {
       }
       if (kind === 'Mother') box(x - 9, y - 19, 18 * min(1, max(0, e.cool / 2)), 2, '#ffacd3')
       if (e.cargo) {
-        box(x - 9, y - 22, 18, 12, colors[e.cargo])
-        label(weaponSymbols[e.cargo], x, y - 20, ink, 1, 'center', null)
+        place(x, y - 21, 0.78, 0, () => pickup({ type: e.cargo, x: 0, y: 0 }))
         if (m.enemies.some((a) => a.kind === 'Armor' && a.links?.includes(e.id))) orb(x, y, 16, null, gold, 2)
       }
       if (kind === 'Armor') {
@@ -434,6 +486,7 @@ export function createRenderer(canvas, invalidate = () => {}) {
       }
       if (a.ship === 3)
         for (let i = 0; i < 3; i++) orb((i - 1) * 5, 12, 2, i < m.sparks || m.flare ? gold : ink, gold, 0.75)
+      if (m.wingFlash) glow(11 * m.wingHit, 4, 10, '#ff643e', m.wingFlash * 5)
       if (m.muzzle) glow(0, -12, 6, colors[a.weapon], 0.88)
     })
   }
@@ -462,7 +515,7 @@ export function createRenderer(canvas, invalidate = () => {}) {
     })
     ctx.restore()
   }
-  function popups(m) {
+  function popups(m, reduced) {
     if (!m.points.length) return
     const occupied = m.drops.map((d) => ({ x: d.x, y: d.y - 4, pad: 14 }))
     for (const e of m.enemies) {
@@ -475,18 +528,27 @@ export function createRenderer(canvas, invalidate = () => {}) {
       const pad = Math.ceil(g.labelWidth(p.label) / 2) + 4
       const x = max(pad, min(m.width - pad, p.x))
       const origin = max(top, min(bottom, p.y))
-      // Resolve after edge clamping and on every frame, including after a resize.
-      for (let i = 0; i <= 2 * Math.ceil((bottom - top) / 14); i++) {
-        const y = origin + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 14
-        if (y < top || y > bottom) continue
-        if (Math.abs(x - m.p.x) < pad + 17 && Math.abs(y + 4 - m.p.y) < 23) continue
-        if (occupied.some((b) => Math.abs(b.x - x) < pad + b.pad && Math.abs(b.y - y) < 13)) continue
-        occupied.push({ x, y, pad })
-        ctx.globalAlpha = min(1, p.life * 4)
-        label(p.label, x, y, p.color)
-        break
+      // Reserve a slot once. Suppress crowded scores instead of moving them around.
+      if (p.slot === undefined) {
+        p.slot = NaN
+        for (let i = 0; i <= 2 * Math.ceil((bottom - top) / 14); i++) {
+          const y = origin + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 14
+          if (y < top || y > bottom) continue
+          if (Math.abs(x - m.p.x) < pad + 17 && Math.abs(y + 4 - m.p.y) < 23) continue
+          if (occupied.some((b) => Math.abs(b.x - x) < pad + b.pad && Math.abs(b.y - y) < 13)) continue
+          p.slot = y
+          break
+        }
       }
+      if (!Number.isFinite(p.slot)) continue
+      const f = 1 - p.life / 0.85
+      const y = max(42, min(bottom, p.slot - (reduced ? 0 : 11 * f * (2 - f))))
+      occupied.push({ x, y, pad })
+      const clearance = max(Math.abs(x - m.p.x) - pad - 17, Math.abs(y - m.p.y) - 23)
+      ctx.globalAlpha = max(0, min(1, clearance / 6, (0.85 - p.life) / 0.08, p.life / 0.22))
+      label(p.label, x, y, p.color)
     }
+    ctx.globalAlpha = 1
   }
   function defeat(m, reduced) {
     const t = m.defeatTime,
@@ -520,28 +582,92 @@ export function createRenderer(canvas, invalidate = () => {}) {
     }
     ctx.restore()
   }
+  function victory(m, reduced) {
+    const elapsed = 7 - m.victoryTime,
+      c = m.width / 2,
+      h = m.height
+    const t = reduced ? (elapsed < 2 ? 1 : elapsed < 5 ? 3.3 : 6) : elapsed
+    const rise = min(1, max(0, (t - 1.6) / 3.6))
+    const y = h * 0.3
+    ctx.save()
+    if (reduced)
+      ctx.globalAlpha = min(1, (elapsed < 2 ? elapsed : elapsed < 5 ? elapsed - 2 : elapsed - 5) * 3)
+    if (t < 2.4) {
+      const collapse = max(0, 1 - t / 1.6)
+      if (collapse) art.boss(9, c, y, bossWidth(9, m.span) * collapse)
+      for (const side of [-1, 1]) glow(c + side * m.span * 0.208 * collapse, y, 26, gold, collapse)
+      orb(c, y, 1 + t * m.span * 0.28, null, gold, 2)
+      for (let j = 0; j < 8; j++) {
+        const angle = j * 2.4,
+          r = m.span * (0.19 + j * 0.022)
+        const x = c + cos(angle) * r,
+          v = y + sin(angle) * r * 0.48
+        const f = t - r / (m.span * 0.28)
+        if (f < 0) stamp(g.scout, x, v, 0.31)
+        else if (f < 0.8)
+          for (let k = 0; k < 6; k++)
+            disc(
+              x + cos(k) * f * 32,
+              v + sin(k) * f * 32 + 12 * f * f,
+              4 * (1 - f),
+              1.5,
+              k % 2 ? white : gold,
+              null,
+              0,
+              k + f
+            )
+      }
+    }
+    const scale = 1 - rise ** 3
+    if (scale > 0)
+      place(
+        m.p.x + (c - m.p.x) * rise + sin(rise * PI) * m.span * 0.12,
+        m.p.y + (y - m.p.y) * rise ** 2,
+        scale,
+        0.32 * sin(rise * PI * 2),
+        () => {
+          exhaust(m.pilot, t, 22 + rise * 75)
+          art.ship(m.pilot.ship, m.pilot.skin, 0, 0, 33, 0)
+        }
+      )
+    if (t >= 5) {
+      glow(c, y, 32, gold, 0.78)
+      g.lightStar(c, y, 10)
+      label('GALAXY ACE', c, h * 0.5, gold, 2.3)
+    }
+    ctx.restore()
+  }
+
   function battle(m, reduced, fraction = 1) {
     const { width: w, height: h, pilot: a } = m,
       t = a.time + m.defeatTime
     backdrop(m, t, reduced)
+    if (m.state === 'won' && !a.day && !m.practice) {
+      // Keep the starfield behind the results instead of respawning the ship.
+      glow(w / 2, h * 0.3, 32, gold, 0.78)
+      g.lightStar(w / 2, h * 0.3, 10)
+      return
+    }
+    if (m.finale) return victory(m, reduced)
     ctx.save()
     if (m.shake && !reduced) ctx.translate(sin(t * 90) * m.shake * 3, cos(t * 122) * m.shake * 3)
     warnings(m, t)
-    for (const b of [...m.beams, ...m.echoes]) {
+    for (const b of m.echoes.length ? [...m.beams, ...m.echoes] : m.beams) {
       ctx.save()
       if (m.echoes.includes(b)) {
         if (reduced) {
           ctx.restore()
           continue
         }
+        ctx.globalAlpha = min(1, m.ring * 2)
         ctx.beginPath()
         ctx.rect(-10, -10, w + 20, h + 20)
         ctx.arc(m.origin.x, m.origin.y, m.radius, 0, 2 * PI)
         ctx.clip('evenodd')
       }
-      const x = b.x + (h - 30) * Math.tan(b.angle),
+      const x = beamX(b, h),
         live = b.age > 0.9,
-        r = b.radius ?? 3.5
+        r = b.radius ?? 4
       const sun = b.source === 'Solstice',
         arm = b.source === 'Admiral Inkwell'
       const col = sun ? '#ffab40' : arm ? '#ff7694' : '#ff4167'
@@ -553,7 +679,15 @@ export function createRenderer(canvas, invalidate = () => {}) {
         ctx.restore()
         continue
       }
-      if (r > 6) box(x - r, y, 2 * r, h - y, col + (live ? '88' : '24'))
+      if (!live && b.vx) {
+        const to = x + b.vx * (b.duration - 0.9)
+        const sign = Math.sign(b.vx)
+        const mid = min(h - 58, max(h * 0.55, (m.enemies[0]?.y ?? 0) + m.span * 0.21))
+        box(min(x, to) - r, y, Math.abs(to - x) + 2 * r, h - y, col + '15')
+        stroke(x, mid, to, mid, col, 1)
+        for (const dy of [-5, 5]) stroke(to - sign * 6, mid + dy, to, mid, col, 1.8)
+      }
+      g.shape([b.x - r, y, b.x + r, y, x + r, h, x - r, h], col + (live ? '88' : '24'))
       stroke(b.x, y, x, h, live ? col : col + '99', live ? min(7, 2 * r) : 1)
       if (arm && live) {
         orb(x, y, 10, '#fb7699', white, 1.3)
@@ -587,15 +721,16 @@ export function createRenderer(canvas, invalidate = () => {}) {
         orb(0, 0, r * 0.56, white)
       })
     }
-    if (!reduced) for (const e of m.koPoses) {
-      const f = 1 - e.snap / 0.16
-      ctx.save()
-      ctx.globalAlpha = (1 - f) ** 2
-      const sprite = e.kind === 'Diver' ? g.duck : e.kind === 'Duck' && a.gun !== 15 ? g.buddy : g.scout
-      const size = e.kind === 'Chick' ? 0.2 : e.kind === 'Mother' ? 0.37 : 0.32
-      stamp(sprite, e.x, e.y - 12 * sin(f * PI / 2), size * (1 - f * 0.35), -0.3 * f)
-      ctx.restore()
-    }
+    if (!reduced)
+      for (const e of m.koPoses) {
+        const f = 1 - e.snap / 0.16
+        ctx.save()
+        ctx.globalAlpha = (1 - f) ** 2
+        const sprite = e.kind === 'Diver' ? g.duck : e.kind === 'Duck' && a.gun !== 15 ? g.buddy : g.scout
+        const size = e.kind === 'Chick' ? 0.2 : e.kind === 'Mother' ? 0.37 : 0.32
+        stamp(sprite, e.x, e.y - 12 * sin((f * PI) / 2), size * (1 - f * 0.35), -0.3 * f)
+        ctx.restore()
+      }
     for (const e of m.enemies) {
       ctx.save()
       if (e.snap && !reduced) {
@@ -618,7 +753,12 @@ export function createRenderer(canvas, invalidate = () => {}) {
       stroke(b.a.x, b.a.y, x, y, '#b393ff', 2)
       stroke(x, y, b.b.x, b.b.y, '#f8daff', 2)
     }
-    for (const d of m.drops) pickup(sample(d, fraction))
+    for (const drop of m.drops) {
+      const d = sample(drop, fraction)
+      if (weaponSymbols[d.type] && d.age < 0.16)
+        place(d.x, d.y, 0.78 + d.age * 1.375, 0, () => pickup({ type: d.type, x: 0, y: 0 }))
+      else pickup(d)
+    }
     if (!reduced)
       for (const p of m.particles) {
         ctx.globalAlpha = min(1, p.life * 6)
@@ -631,25 +771,32 @@ export function createRenderer(canvas, invalidate = () => {}) {
       const radius = m.radius
       ctx.save()
       ctx.globalAlpha = min(1, m.ring * 9)
-      const band = ctx.createRadialGradient(x, y, max(0, radius - 65), x, y, radius + 0.01)
-      band.addColorStop(0, '#fa58ae00')
-      band.addColorStop(0.82, '#fa58ae77')
-      band.addColorStop(1, '#fa58aede')
-      disc(x, y, radius, radius, band, '#fa58ae', 7)
-      disc(x, y, radius, radius, null, white, 2)
-      for (let i = 0; i < 52; i++) {
-        const a = i * 2.4, dx = radius * cos(a), dy = radius * sin(a)
-        const v = 0.35 + 0.44 * sin(i) ** 2
-        stroke(x + dx * v, y + dy * v, x + dx, y + dy, i % 2 ? gold : white, 1.4)
+      for (let i = 0; i < 3; i++)
+        disc(
+          x,
+          y,
+          max(1, radius - i * 6),
+          max(1, radius - i * 6),
+          null,
+          ['#ff70bc', '#ff70bc70', '#ff70bc33'][i],
+          6
+        )
+      disc(x, y, radius, radius, null, white, 1.6)
+      for (let i = 0; i < 16; i++) {
+        const a = i * 2.4,
+          dx = radius * cos(a),
+          dy = radius * sin(a)
+        stroke(x + dx * 0.78, y + dy * 0.78, x + dx, y + dy, i % 2 ? gold : white, 1.2)
       }
       ctx.restore()
     }
     if (!m.defeatTime) craft(m, t, ship, reduced)
     for (const i of m.impacts) if (!i.target && i.kind !== 'wall') impact(i, reduced)
-    popups(m)
+    popups(m, reduced)
     ctx.restore()
     for (const egg of reduced ? m.eggs : [...m.eggs, ...m.copies]) {
       const b = sample(egg, fraction)
+      if (m.copies.length && m.copies.includes(egg)) ctx.globalAlpha = min(1, m.ring * 2)
       glow(b.x, b.y, 11, '#ff4a42', 0.82)
       if (b.kind && b.kind !== 'egg') {
         const c = b.kind === 'shard' ? ice : b.kind === 'mine' ? gold : '#ff5059'
@@ -663,10 +810,17 @@ export function createRenderer(canvas, invalidate = () => {}) {
         })
       else stamp(g.egg, b.x, b.y, 1.18, 0.4 * sin(b.angle))
     }
+    ctx.globalAlpha = 1
     if (m.hurt > 0 && !reduced) {
       ctx.globalAlpha = m.hurt * 0.32
       box(0, 0, w, h, '#ff365a')
       ctx.globalAlpha = 1
+    }
+    if (m.lesson === 5 && m.eggs.length) {
+      const egg = m.eggs[0]
+      const dir = egg.x > w / 2 ? -1 : 1
+      const x = egg.x + dir * 44
+      for (const dy of [-5, 5]) stroke(x - dir * 7, ship.y + dy, x, ship.y, ice, 2)
     }
     if (m.defeatTime) return defeat(m, reduced)
   }

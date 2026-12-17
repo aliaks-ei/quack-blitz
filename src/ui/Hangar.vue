@@ -28,36 +28,19 @@ function close() {
   nextTick(() => opener.value?.focus())
 }
 const selected = ref(props.profile.unlocked)
-const confirming = ref(false)
-const launchButton = ref<HTMLButtonElement>()
 const skinNames = ['Coral red', 'Cyan', 'Gold', 'Lavender']
 const trailNames = ['Cyan', 'Pink', 'Orange', 'Lime']
 function change(i: number) {
   preview.value = false
   tab.value = i
-  confirming.value = false
 }
 function selectGalaxy(index: number) {
   selected.value = index
-  confirming.value = false
-}
-function toggleConfirmation() {
-  if (!props.profile.checkpoint) {
-    emit('launch', selected.value, false)
-    return
-  }
-  confirming.value = !confirming.value
-  nextTick(() => launchButton.value?.focus({ preventScroll: true }))
 }
 function cancelConfirmation(event: KeyboardEvent) {
-  if (preview.value) {
-    event.stopPropagation()
-    close()
-    return
-  }
-  if (!confirming.value) return
+  if (!preview.value) return
   event.stopPropagation()
-  toggleConfirmation()
+  close()
 }
 </script>
 <template>
@@ -69,20 +52,6 @@ function cancelConfirmation(event: KeyboardEvent) {
       </button>
     </div>
     <div
-      v-if="confirming && profile.checkpoint"
-      class="panel-body replacement"
-      role="group"
-      aria-labelledby="replace-heading"
-    >
-      <h3 id="replace-heading">Replace your save?</h3>
-      <p id="replace-details" role="alert">
-        Starting {{ galaxies[selected][0] }} will erase your checkpoint at wave {{ profile.checkpoint.wave }}.
-        This cannot be undone.
-      </p>
-      <button class="danger" @click="emit('launch', selected, false)">Replace save</button>
-    </div>
-    <div
-      v-else
       :key="tab"
       class="panel-body"
       :class="'tab-' + tabs[tab].toLowerCase()"
@@ -162,6 +131,7 @@ function cancelConfirmation(event: KeyboardEvent) {
         </div>
         <div>
           <h3>{{ galaxies[selected][0] }}</h3>
+          <p>Practice only. Your campaign and records stay saved.</p>
           <p>Waves {{ selected * 12 + 1 }}–{{ selected * 12 + 12 }} · {{ galaxies[selected][2] }}</p>
         </div>
       </template>
@@ -189,17 +159,16 @@ function cancelConfirmation(event: KeyboardEvent) {
     </div>
     <div class="panel-actions">
       <button class="back" @click="close">Back</button>
-      <button v-if="tab === 0 && !preview" ref="opener" class="back" @click="openPreview">
+      <button
+        v-if="tab === 0 && !preview"
+        ref="opener"
+        class="primary compact preview-action"
+        @click="openPreview"
+      >
         Preview ships
       </button>
-      <button
-        v-if="tab === 1"
-        ref="launchButton"
-        class="primary compact"
-        :aria-describedby="confirming ? 'replace-details' : undefined"
-        @click="toggleConfirmation"
-      >
-        {{ confirming ? 'Keep save' : 'New run' }}
+      <button v-if="tab === 1" class="primary compact" @click="emit('launch', selected, false)">
+        Practice
       </button>
       <button v-else-if="tab === 2" class="primary compact" @click="emit('launch', 0, true)">
         Play daily

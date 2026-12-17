@@ -14,7 +14,7 @@ Fight through 120 waves and face a different boss at the end of each of the 10 g
 
 Your ship fires automatically. Flocks overlap and bosses arrive while their escorts are still fighting. Break their side modules to weaken attacks. Eggs and pickups keep falling between waves. Watch out for the ducks that teleport.
 
-Move with your mouse, the arrow keys or WASD. On a phone, drag anywhere in the arena. You can keep your finger out of the way of the ship.
+Move with your mouse, the arrow keys or WASD. Your first steering choice stays active until you switch in Pause. On a phone, drag anywhere in the arena. You can keep your finger out of the way of the ship.
 
 Clear ducks marked with green rings and catch the Power Up to raise your gun level. An unshielded hit costs one tier. Break a courier’s escort and down the courier to earn a weapon swap. Let the hexagon pass to keep your gun.
 
@@ -24,11 +24,13 @@ Earn a heart every 50,000 points, up to five. Open How to play for short demos o
 
 Close calls help charge Blitz. Once it's full, press Space, click in the arena or tap Blitz to clear the eggs and give your guns a boost.
 
-| Blitz during a boss fight | Pixel mode |
+| Blitz during a boss fight | Retro mode |
 | --- | --- |
 | ![A golden shockwave spreads from the ship during the King Quack fight](docs/media/blitz.webp) | ![The ship faces a flock of ducks in pixel art](docs/media/pixel.webp) |
 
-Press P or Esc to pause and M to toggle sound. In Settings, you can adjust music and effects separately, switch to Pixel mode or turn on reduced motion.
+Press P or Esc to pause and M to toggle sound. In Settings, you can adjust music and effects separately, switch to Retro mode or turn on reduced motion.
+
+Lose your last heart and your next run starts at wave 1. Need a break? Choose **Save & exit** from Pause to restart the current wave later. **Hangar → Galaxy → Practice** lets you fly an unlocked galaxy without touching your campaign or records.
 
 ## Switching devices
 

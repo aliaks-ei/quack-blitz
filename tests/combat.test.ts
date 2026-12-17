@@ -233,13 +233,13 @@ test('Wisp reverses through eggs, Halo returns one, Volt earns its third spark',
   assert.equal(h.shots[0].source, 'Halo')
   const v = arena(3)
   for (let i = 0; i < 3; i++) {
-    v.eggs.push(egg(254, 254))
+    v.eggs.push(egg(262, 254))
     v.tick(idle())
   }
   assert.equal(v.pilot.charge, 49)
   assert.equal(v.sparks, 0)
 })
-test('Blitz awards at activation once and keeps only inert visuals at the original position', () => {
+test('Blitz awards at activation once and keeps only inert visuals around the original center', () => {
   const m = arena()
   const events: string[] = []
   m.fx = (k) => events.push(k)

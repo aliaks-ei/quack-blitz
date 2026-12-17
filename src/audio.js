@@ -99,6 +99,9 @@ function sound(kind) {
     noise(0.5, 0.4, 1000)
     tone(175, 33, 0.52, 0.21, 'sawtooth')
   }
+  if (kind === 'victory') {
+    for (const hz of [523, 659, 784, 1047]) tone(hz, hz, 1.1, 0.075, 'triangle')
+  }
   if (kind === 'blitz') {
     noise(0.35, 0.47, 3500)
     tone(69, 1188, 0.58, 0.17, 'sawtooth')

@@ -220,9 +220,11 @@ svg {
 .panel.hangar {
   height: 25.5rem;
 }
-.panel.settings,
+.panel.settings {
+  /* Include How to play above the four sound and motion controls. */
+  height: calc(17.75rem + max(224px, 11.4rem));
+}
 .panel.saves {
-  /* Four settings rows keep their 44px touch targets at smaller type sizes. */
   height: calc(17.75rem + max(180px, 9.12rem));
 }
 .hangar-content {
@@ -729,6 +731,11 @@ svg {
   .settings .row {
     grid-column: 2;
   }
+  .settings .guide-link {
+    grid-column: 1;
+    grid-row: 4;
+    justify-content: center;
+  }
   .save-body .options {
     margin: 0;
   }
@@ -1064,7 +1071,7 @@ footer strong {
   .panel.help,
   .panel.hangar {
     width: min(32rem, 100%);
-    height: 25rem;
+    height: 27rem;
   }
   .preview {
     flex-direction: row;
@@ -1346,6 +1353,184 @@ footer .swap {
   color: #cdc6ff;
 }
 @media (max-width: 365px) {
+  .pause .links svg {
+    display: none;
+  }
+}
+
+.panel.leave .panel-actions,
+.panel.hangar .panel-actions {
+  gap: 0.65rem;
+  width: 100%;
+}
+.leave .panel-actions button,
+.hangar .panel-actions button {
+  min-height: max(44px, 2.4rem);
+  border-radius: 0.8rem;
+  font-size: clamp(14px, 0.92rem, 24px);
+  padding: 0 0.6rem;
+  min-width: 0;
+  flex: 1;
+}
+.leave .panel-actions .back,
+.hangar .panel-actions .back {
+  background: #352a72;
+  border: 2px solid #a798ff;
+  box-shadow: 0 0.18rem #0d092c;
+}
+@media (max-width: 365px) {
+  .hangar .panel-actions .preview-action {
+    font-size: 13px;
+    padding-inline: 0.25rem;
+  }
+}
+.preview-action::before {
+  content: '▶';
+  margin-right: 0.35em;
+  font-size: 0.84em;
+}
+@media (max-width: 460px) {
+  .leave .panel-actions {
+    flex-direction: column;
+  }
+  .leave .panel-actions button {
+    width: 100%;
+  }
+}
+.lessons .lesson-row {
+  display: flex;
+  text-align: left;
+  align-items: center;
+  gap: 0.7rem;
+}
+.lesson-row img,
+.lesson-row svg {
+  width: 26%;
+  flex: none;
+  border-radius: 0.45rem;
+  background: #0b0b2d;
+}
+.coach,
+.skip-ending,
+.seal-count {
+  position: absolute;
+  z-index: 4;
+  border-radius: 0.8rem;
+  background: #120f39ed;
+  padding: 0.42em 0.86em;
+  color: #fff;
+  font-weight: 750;
+  font-size: clamp(14px, 2.4vh, 24px);
+}
+.coach,
+.seal-count {
+  top: 3%;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  text-align: center;
+}
+.coach {
+  width: min(calc(100vw - 8.5em), 32em);
+  display: grid;
+  gap: 0.2em;
+}
+.coach b,
+.seal-count {
+  color: #ffdf54;
+}
+.coach button {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  pointer-events: auto;
+  min-height: 44px;
+  padding: 0.4em;
+  margin-left: .3em;
+  background: #312966;
+  border: 1px solid #9683fa;
+  border-radius: .65em;
+}
+.skip-ending {
+  right: 4%;
+  bottom: 5%;
+  min-height: 44px;
+}
+.seal-count {
+  top: max(3.55rem, 11%);
+  white-space: nowrap;
+  font-size: clamp(12px, 2vh, 20px);
+}
+footer .weapon-level {
+  transition: text-shadow 220ms ease;
+}
+footer .weapon-level.upgraded {
+  text-shadow: 0 0 .45rem currentColor, 0 0 .12rem currentColor;
+  transition-duration: 80ms;
+}
+.hp i {
+  position: absolute;
+  width: 2px;
+  height: 100%;
+  background: #100828;
+  z-index: 1;
+}
+.pause .options button {
+  min-width: 0;
+  font-size: max(13px, 0.72rem);
+  padding: 0.3em;
+}
+
+.hangar .panel-actions .back::before {
+  content: '← ';
+}
+
+.pause .options {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+.coach button {
+  color: #fff;
+  font-size: clamp(13px, 2vh, 20px);
+}
+.hangar .panel-actions .back {
+  flex: 0 0 36%;
+}
+.hangar .panel-actions .primary {
+  flex: 1;
+}
+
+@media (max-height: 540px) and (min-width: 560px) {
+  .panel.pause {
+    width: min(96vw, 660px);
+  }
+  .pause .panel-body {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    align-items: center;
+    gap: 8px 18px;
+  }
+  .pause .panel-body > * {
+    grid-column: 1;
+    margin: 0;
+  }
+  .pause .panel-body h3 {
+    font-size: 15px;
+  }
+  .pause .panel-body h3:last-of-type {
+    grid-area: 1 / 2;
+  }
+  .pause .panel-body .options {
+    grid-area: 2 / 2;
+  }
+  .pause .panel-body .links {
+    grid-area: 3 / 2;
+    margin: 0;
+  }
+  .pause .panel-body p {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
   .pause .links svg {
     display: none;
   }
