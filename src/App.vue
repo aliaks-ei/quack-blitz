@@ -49,11 +49,13 @@ const {
   toggleMotion,
   toggleFull
 } = useGame(canvas)
+const expanded = ref(false)
+const activeEffects = computed(() => effects.filter(([name]) => game.value?.timers[name]))
 const status = computed(() => {
   const m = game.value
   if (!m) return ''
   return [
-    ...effects.filter(([name]) => m.timers[name]).map(([name]) => name),
+    ...activeEffects.value.map(([name]) => name),
     m.blitz ? 'Blitz active' : m.pilot.charge === 100 ? 'Blitz ready' : ''
   ]
     .filter(Boolean)
@@ -191,12 +193,12 @@ function cycleFocus(event: KeyboardEvent) {
       >
         <strong>{{ game.banner }}</strong><span>{{ game.sub }}</span>
       </div>
-      <div v-if="!game.defeatTime" class="effects">
+      <div v-if="!game.defeatTime" class="effects" :class="{ crowded: activeEffects.length > 2 }">
         <template v-for="([name, icon], i) in effects" :key="name">
           <Transition name="fade">
             <span
               v-if="game.timers[name]"
-              :style="{ color: colors[name], gridColumn: i + 1 }"
+              :style="{ color: colors[name] }"
               :class="{ ending: i > 0 && game.timers[name] <= 1 }"
               :aria-label="name + ' ' + (i ? Math.ceil(game.timers[name]) + ' seconds' : 'active')"
             >
@@ -326,6 +328,12 @@ function cycleFocus(event: KeyboardEvent) {
           @launch="(galaxy, daily) => launch(undefined, galaxy, daily)"
           @close="back"
         />
+        <template v-else-if="screen === 'leave' && game">
+          <h2 id="dialog-title">Leave run?</h2>
+          <p>{{ game.pilot.day ? 'Your daily run will end.' : 'Continue will restart this wave.' }}</p>
+          <button class="primary compact" @click="show('pause')">Stay paused</button>
+          <button class="back" @click="home">Leave</button>
+        </template>
         <template v-else-if="game">
           <h2 id="dialog-title">
             {{
@@ -340,16 +348,21 @@ function cycleFocus(event: KeyboardEvent) {
           </h2>
           <div class="panel-body">
             <h3>{{ game.level.name }} · Wave {{ game.pilot.wave }}</h3>
-            <div class="total">{{ game.pilot.score.toLocaleString() }}</div>
-            <p>
+            <button
+              v-if="screen === 'pause'"
+              class="run-score"
+              :aria-expanded="expanded"
+              @click="expanded = !expanded"
+            >
+              {{ expanded ? '▾' : '▸' }} {{ game.pilot.score.toLocaleString() }} points
+            </button>
+            <div v-else class="total">{{ game.pilot.score.toLocaleString() }}</div>
+            <p v-if="screen !== 'pause' || expanded">
               {{ game.pilot.kills }} kills · {{ game.pilot.perfect }} perfect ·
               {{ clockText(game.pilot.time) }}
             </p>
             <template v-if="screen === 'pause'">
               <button class="primary compact" @click="show('play')">Resume</button>
-              <button v-if="game.alternate" class="row" @click="game.swapWeapon(); show('play')">
-                Switch to {{ game.alternate }} and resume
-              </button>
               <div class="links">
                 <button aria-label="Settings" @click="open('settings')">
                   <Icon name="settings" />Settings</button
@@ -368,7 +381,7 @@ function cycleFocus(event: KeyboardEvent) {
             </template>
           </div>
           <div class="panel-actions">
-            <button class="back" @click="home">Main menu</button>
+            <button class="back" @click="screen === 'pause' ? show('leave') : home()">Main menu</button>
           </div>
         </template>
       </section>

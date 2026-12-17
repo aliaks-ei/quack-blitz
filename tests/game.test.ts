@@ -577,3 +577,46 @@ test('meteors have distinct reproducible descent and lateral motion', () => {
   assert.deepEqual(paths(), first)
   for (const axis of [0, 1]) assert.equal(new Set(first.map(p => p[axis])).size, 6)
 })
+
+test('every Golden Rush advances on clear, including during Freeze', () => {
+  for (let wave = 1; wave <= lastWave; wave++) {
+    if (levelInfo(wave).stage !== 'Golden rush') continue
+    const m = game(wave)
+    m.collect('Freeze')
+    step(m, 22)
+    for (const size of [4, 5, 6]) {
+      assert.equal(m.enemies.length, size, 'Wave ' + wave)
+      m.enemies.length = 0
+      step(m, size === 6 ? 89 : 35)
+      assert.equal(m.enemies.length, 0)
+      assert.equal(m.pilot.wave, wave)
+      step(m, 2)
+    }
+    assert.equal(m.pilot.wave, wave + 1)
+    assert.equal(m.goldClearTime, 0)
+  }
+})
+
+test('Golden Rush keeps the launch deadline with survivors and the wave cap', () => {
+  const m = game(99)
+  step(m, 22)
+  assert.equal(m.squads, 1)
+  m.collect('Freeze')
+  m.nextSpawn = 0.1
+  step(m, 7)
+  assert.equal(m.squads, 2)
+  assert.ok(m.nextSpawn > 6.9 && m.nextSpawn <= 7)
+  m.age = 24.99
+  step(m, 1)
+  assert.equal(m.pilot.wave, 100)
+})
+
+test('portrait ship and shield stay above the controls', () => {
+  const m = new Mission(fresh(start), 240, 520)
+  const input = idle()
+  input.target = { x: 120, y: 520 }
+  for (let i = 0; i < 60; i++) {
+    m.tick(input)
+    assert.ok(m.p.y + 17 <= m.height - 30)
+  }
+})
