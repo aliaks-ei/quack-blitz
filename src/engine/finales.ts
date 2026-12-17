@@ -304,7 +304,9 @@ export function position(m: Mission, e: Enemy, dt: number) {
     e.orbit += dt * ([0.53, 0.39, 0.44, 0.79, 0.51, 0.5, 0.44, 0.51, 0.72, 0.36][g] + m.phase * 0.045)
     const path = g === 8 ? sin(e.orbit * 1.8) : sin(e.orbit)
     const scale = g === 9 ? 0.095 : g === 5 ? 0.21 : 0.29
-    e.x = c + scale * s * path
+    // Keep Inkwell's tentacles and the outer modules inside narrow arenas.
+    const travel = g === 9 ? scale * s : min(scale * s, c - 68)
+    e.x = c + travel * path
     const height = max(g === 9 ? 114 : 81, m.height * 0.21)
     e.y = height + sin(t * 1.55) * (g === 9 ? 3 : 7) - (height + max(90, e.h * 2)) * max(0, 1 - t / 1.65) ** 3
 
@@ -319,7 +321,7 @@ export function position(m: Mission, e: Enemy, dt: number) {
   const spread = g === 9 ? s * 0.208 : g === 8 ? 0 : g === 5 ? 52 : 42
   e.x = chief.x + e.side * spread
   e.y = chief.y + (g === 9 ? s * 0.028 : 11) + sin(t * 3 + e.side) * 3
-  if (g === 8) e.x = c + s * 0.29 * sin(chief.orbit * 1.8 + e.side * 2.094)
+  if (g === 8) e.x = c + min(s * 0.29, c - 68) * sin(chief.orbit * 1.8 + e.side * 2.094)
   if (g === 5) e.y += sin(t * 2) * 9 * e.side
   if (g === 7) {
     const arm = m.beams.find((b) => b.owner === e.id && b.age > 0.9)

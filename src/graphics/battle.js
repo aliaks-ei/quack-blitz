@@ -43,7 +43,7 @@ export function createRenderer(canvas, invalidate = () => {}) {
   }
   function sample(item, fraction) {
     const frame = previous.get(item)
-    if (!frame || item.fade || item.bounced || fraction >= 1) return item
+    if (!frame || item.bounced || fraction >= 1) return item
     const view = Object.assign(frame.view, item)
     view.x = frame.x + (item.x - frame.x) * fraction
     view.y = frame.y + (item.y - frame.y) * fraction
@@ -82,7 +82,6 @@ export function createRenderer(canvas, invalidate = () => {}) {
     if (blend < 1) sky(m, m.previous, 1 - blend)
     sky(m, m.level, blend, baked, disco ? 0.19 + 0.08 * sin(t * 12.67) : 0.14)
     if (m.beforeBoss || m.boss) art.prepareBoss(m.level.galaxy, bossWidth(m.level.galaxy, m.span))
-    if (m.approaching && !m.defeatTime) entrance(m, reduced ? 0 : t)
     if (m.previous?.stage === 'Boss' && !m.boss && m.age < 1.5 && !reduced) {
       const f = m.age / 1.5
       ctx.save()
@@ -119,41 +118,6 @@ export function createRenderer(canvas, invalidate = () => {}) {
     ctx.restore()
   }
 
-  function entrance(m, t) {
-    const { foe, color } = m.level
-    const f = 1 - (m.level.duration - m.age) / 3
-    const x = m.width / 2,
-      y = 16 + f * 36
-    ctx.save()
-    ctx.globalAlpha = 0.7 * min(1, f * 3, (1 - f) * 4)
-    glow(x, y, 85, color, 0.65)
-    if (m.level.galaxy >= 5) {
-      art.boss(m.level.galaxy, x, y, 100 + f * 72)
-    } else if (foe === 'Disco Duck') {
-      for (let i = -2; i <= 2; i++)
-        stroke(x, 0, x + i * m.span * 0.22, m.height, i % 2 ? '#41dcff44' : '#fe71ed44', 7)
-    } else if (foe === 'Cosmic Egg') {
-      stamp(g.egg, x, y, 5)
-      for (let i = 0; i < 16; i++) {
-        const a = i * 2.4,
-          r = 22 + (1 - f) * (50 + i * 6)
-        orb(x + cos(a) * r, y + sin(a) * r, 2, gold)
-      }
-    } else
-      for (const side of [-1, 1]) {
-        const offset = side * (25 + (1 - f) * m.span * 0.36)
-        if (foe === 'Mecha Duck')
-          for (let j = 0; j < 3; j++) box(x + offset - 8, y + j * 10, 16, 8, j === 1 ? '#ff5368' : '#afbada')
-        if (foe === 'Duckmother') {
-          disc(x, y + 15, 45, 11, '#905078', gold, 2)
-          stamp(g.egg, x + side * 14, y, 3)
-        }
-        if (foe === 'King Quack')
-          for (let j = 0; j < 3; j++) stamp(g.scout, x + side * (20 + f * 36 + j * 19), y + j * 10, 0.3)
-      }
-    ctx.restore()
-    label(foe.toUpperCase(), x, 37, gold)
-  }
   function bossWidth(i, span) {
     return 450 * (i === 9 ? (span * 0.76) / 412 : 0.354)
   }
@@ -268,10 +232,11 @@ export function createRenderer(canvas, invalidate = () => {}) {
       else orb(x, y, r * 0.54, c, white)
       box(x - 9, y + r + 2, (18 * e.hp) / e.max, 1.5, c)
     } else if (kind === 'Rock') {
-      if (e.split || e.level.stage === 'Meteors') glow(x, y, e.w * 1.8, '#ff6636', 0.82)
-      if (!g.modern || !art.stone(x, y, e.w * 2.25, t * 1.3 + e.id))
-        place(x, y, 1, t * 1.3 + e.id, () => {
-          const meteor = e.level.stage === 'Meteors'
+      const meteor = e.level.stage === 'Meteors'
+      const spin = t * (meteor ? 0.65 + (e.id % 10) * 0.23 : 1.3) + e.id
+      if (e.split || meteor) glow(x, y, e.w * 1.8, '#ff6636', 0.82)
+      if (!g.modern || !art.stone(x, y, e.w * 2.25, spin))
+        place(x, y, 1, spin, () => {
           if (meteor) glow(0, 0, 21, '#ff6826', 0.72)
           vector(
             'M-12 -3 L-7 -11 4 -12 12 -5 10 6 3 12 -8 9Z',
@@ -283,10 +248,6 @@ export function createRenderer(canvas, invalidate = () => {}) {
           orb(4, 4, 2.7, '#352946')
         })
     } else {
-      if (e.fade) {
-        orb(x, y, 12, null, '#d390ff', 1.4)
-        return
-      }
       if (e.marked && !m.missedMark) orb(x, y, 17, null, '#6cffab', 1.3)
       if (e.dive >= 0 && e.dive < 0.63) stroke(x, y, e.target, m.height, '#ff715966')
       if (kind === 'Sniper' && e.cool < 0.95)
@@ -308,7 +269,6 @@ export function createRenderer(canvas, invalidate = () => {}) {
       }
       if ((kind === 'Ninja' || kind === 'Decoy') && e.cool < 0.65 && e.level === m.level) {
         orb(x, y, 14, null, '#d390ff', 1)
-        ctx.globalAlpha = max(0.08, min(1, e.cool * 5))
         orb(m.width / 2 + (e.lane >= 0 ? -0.3 : 0.3) * m.span, y, 12, null, '#d390ff', 1.5)
       }
       const fear = m.pilot.gun === 15 && kind !== 'Gold'
@@ -374,10 +334,7 @@ export function createRenderer(canvas, invalidate = () => {}) {
         box(x - 9, y + 13, (18 * e.hp) / e.max, 1.45, kind === 'Gold' ? gold : '#ff87e0')
       }
     }
-    if (e.hit) {
-      glow(x, y, e.w * 1.5, white, e.hit * 7)
-      disc(x, y, e.w, e.h, null, white, 0.8)
-    }
+    if (e.hit) glow(x, y, e.w * 1.5, white, e.hit * 5)
   }
   const gunBadge = [-12, 0, -7, -8, 7, -8, 12, 0, 7, 8, -7, 8]
   function pickup(d) {
@@ -512,7 +469,7 @@ export function createRenderer(canvas, invalidate = () => {}) {
       if (e.cargo || e.dive >= 0 || e.kind === 'Medic' || e.kind === 'Mine')
         occupied.push({ x: e.x, y: e.y - (e.kind === 'Mine' ? 3 : e.kind === 'Medic' ? 14 : 20), pad: 12 })
     }
-    const top = m.bannerTime || m.approaching ? 78 : 42
+    const top = m.bannerTime ? 78 : 42
     const bottom = m.height - 44
     for (const p of m.points) {
       const pad = Math.ceil(g.labelWidth(p.label) / 2) + 4
@@ -610,7 +567,7 @@ export function createRenderer(canvas, invalidate = () => {}) {
       const s = sample(shot, fraction),
         c = shot.source === 'Halo' ? ice : colors[s.weapon]
       if (s.weapon === 'Laser') {
-        const width = a.ship === 0 && m.flare ? 6 : 4
+        const width = a.ship === 0 && m.flare ? 9 : 6
         stroke(s.x, s.y, s.x, s.beam ?? 0, c, s.charging ? 0.68 : width)
         if (!s.charging) {
           stroke(s.x, s.y, s.x, s.beam ?? 0, white, width / 3)
@@ -630,11 +587,25 @@ export function createRenderer(canvas, invalidate = () => {}) {
         orb(0, 0, r * 0.56, white)
       })
     }
+    if (!reduced) for (const e of m.koPoses) {
+      const f = 1 - e.snap / 0.16
+      ctx.save()
+      ctx.globalAlpha = (1 - f) ** 2
+      const sprite = e.kind === 'Diver' ? g.duck : e.kind === 'Duck' && a.gun !== 15 ? g.buddy : g.scout
+      const size = e.kind === 'Chick' ? 0.2 : e.kind === 'Mother' ? 0.37 : 0.32
+      stamp(sprite, e.x, e.y - 12 * sin(f * PI / 2), size * (1 - f * 0.35), -0.3 * f)
+      ctx.restore()
+    }
     for (const e of m.enemies) {
       ctx.save()
-      if (e.hit && !reduced && e.kind !== 'Boss' && e.kind !== 'Part') {
-        ctx.translate(e.x, e.y - 2)
-        ctx.scale(1.09, 0.9)
+      if (e.snap && !reduced) {
+        const boss = e.kind === 'Boss'
+        const f = 1 - e.snap / (boss ? 0.23 : 0.16)
+        const heavy = boss || e.kind === 'Armor' || e.kind === 'Guard' || e.kind === 'Part'
+        const kick = sin(PI * f ** 0.58) * (1 - f) ** 2 * (heavy ? 1 : 2)
+        ctx.translate(e.x, e.y - kick * 3.5)
+        ctx.rotate(-kick * 0.09)
+        ctx.scale(1 + kick * 0.04, 1 - kick * 0.04)
         ctx.translate(-e.x, -e.y)
       }
       enemy(m, sample(e, fraction), t)
@@ -655,7 +626,24 @@ export function createRenderer(canvas, invalidate = () => {}) {
       }
     ctx.globalAlpha = 1
     const ship = m.blink ? m.p : sample(m.p, fraction)
-    if (m.ring > 0 && !reduced) disc(m.origin.x, m.origin.y, m.radius, m.radius, null, gold, 2.2)
+    if (m.ring > 0 && !reduced) {
+      const { x, y } = m.origin
+      const radius = m.radius
+      ctx.save()
+      ctx.globalAlpha = min(1, m.ring * 9)
+      const band = ctx.createRadialGradient(x, y, max(0, radius - 65), x, y, radius + 0.01)
+      band.addColorStop(0, '#fa58ae00')
+      band.addColorStop(0.82, '#fa58ae77')
+      band.addColorStop(1, '#fa58aede')
+      disc(x, y, radius, radius, band, '#fa58ae', 7)
+      disc(x, y, radius, radius, null, white, 2)
+      for (let i = 0; i < 52; i++) {
+        const a = i * 2.4, dx = radius * cos(a), dy = radius * sin(a)
+        const v = 0.35 + 0.44 * sin(i) ** 2
+        stroke(x + dx * v, y + dy * v, x + dx, y + dy, i % 2 ? gold : white, 1.4)
+      }
+      ctx.restore()
+    }
     if (!m.defeatTime) craft(m, t, ship, reduced)
     for (const i of m.impacts) if (!i.target && i.kind !== 'wall') impact(i, reduced)
     popups(m)

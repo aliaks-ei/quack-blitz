@@ -7,7 +7,7 @@ const tab = ref(0)
 const threats = [
   ['Armor', 'Extra hits break the plating'],
   ['Diver', 'Move when you see !'],
-  ['Ninja', 'Teleports across the flock'],
+  ['Ninja', 'Dashes across the flock'],
   ['Medic', 'Heals injured ducks'],
   ['Mother', 'Stop the hatch before the pink bar empties'],
   ['Gold', 'Clear all three gold formations for a cache'],
@@ -44,6 +44,7 @@ defineEmits<{ close: [] }>()
         <b>Unleash Blitz</b>Reach 100% with kills and close calls. Press Space or tap Blitz to clear eggs and
         boost your guns.
       </p>
+      <p><b>Swap guns</b>Tap the weapon badge or press Q to switch between Pulse and your latest special. Both share your power level.</p>
       <p>
         <b>Take a break</b>Esc or P pauses. Retry from the start of the wave. Earn a heart every 50,000
         points.

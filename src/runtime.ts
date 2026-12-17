@@ -169,6 +169,8 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
       carry += elapsed
       // Round away timestamp noise at exact tick boundaries.
       const ticks = Math.floor(carry / STEP + 1e-8)
+      const previousLevel = game.level
+      const inBossDelay = game.bossDelay > 0
       for (let i = 0; i < ticks && game.state === 'flying'; i++) {
         if (i === ticks - 1) renderer.capture(game)
         game.tick(input)
@@ -179,7 +181,10 @@ export function runtime(canvas: HTMLCanvasElement, options: RuntimeOptions) {
       laserHum(game.pilot.weapon === 'Laser' && game.shots.some((s) => s.weapon === 'Laser' && !s.charging))
       // Include the time between simulation ticks, independent of the slower HUD updates.
       if (!game.boss) options.waveProgress(Math.min(1, (game.age + carry) / game.level.duration))
-      if (now - uiTime > 75 || game.state !== 'flying') {
+      // The soundtrack follows the HUD snapshot. Publish both edges of the
+      // quiet beat immediately instead of waiting for the next HUD refresh.
+      if (game.level !== previousLevel || inBossDelay !== (game.bossDelay > 0) ||
+          now - uiTime > 75 || game.state !== 'flying') {
         uiTime = now
         options.refresh(game)
       }

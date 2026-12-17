@@ -42,7 +42,6 @@ export function spawn(m: Mission, kind: Kind, lane: number, row = 0, pattern = 0
   const e: Enemy = {
     group: m.squads,
     side: 0,
-    exit: -1,
     level: m.level,
     id: ++m.serial,
     kind,
@@ -85,9 +84,19 @@ const leaders: Kind[] = [
   'Relay',
   'Conductor'
 ]
+export function isDuck(e: Enemy) {
+  return e.kind !== 'Mine' && e.kind !== 'Rock' && e.kind !== 'Boss' && e.kind !== 'Part'
+}
+
+function room(m: Mission, size: number) {
+  let free = m.span < 300 ? 12 : 24
+  for (const e of m.enemies) if (isDuck(e) && e.hp > 0) free--
+  return free >= size
+}
+
 function squad(m: Mission) {
   const { stage, galaxy: g, number, local } = m.level
-  const group = ++m.squads,
+  const group = m.squads + 1,
     flank = group % 2 === 0
   const style = (group + number + g) % 6
   const gold = stage === 'Golden rush'
@@ -96,6 +105,8 @@ function squad(m: Mission) {
     : flank
       ? 2 + Number(g >= 3)
       : Math.min(6, 4 + Math.floor(g / 3), Math.floor(m.span / 36))
+  if (!room(m, count)) return
+  m.squads = group
   const lead = group % 4 === 1 ? leaders[g] : leaders[(number + group) % (g + 1)]
   const partner: Kind =
     number < 3 && !m.pilot.day
@@ -223,6 +234,10 @@ function fire(m: Mission, e: Enemy, angle: number, speed = 1) {
 function route(m: Mission, gold: boolean) {
   if ((m.squads >= 3 && gold) || m.squads >= 12) return
   if (gold) {
+    if (!room(m, 4 + m.squads)) {
+      m.nextSpawn = 0.3
+      return
+    }
     squad(m)
     m.nextSpawn = 7
     return
@@ -241,10 +256,10 @@ function encounters(m: Mission) {
   const courier = m.pilot.day
     ? local === 2 || local === 5
     : local === 4 || local === 11 || (local === 8 && m.pilot.couriers === 1 && m.hits === 0)
-  if (courier && !m.sentCourier && m.age >= 12) {
+  if (courier && !m.sentCourier && m.age >= 12 && room(m, 3)) {
     m.sentCourier = true
     const e = spawn(m, 'Courier', -0.4, 2)
-    const options = weapons.filter((w) => w !== m.pilot.weapon)
+    const options = weapons.filter((w) => w !== 'Pulse' && w !== m.pilot.weapon && w !== m.pilot.reserve)
     e.cargo = options[(m.pilot.wave + galaxy + m.pilot.day) % options.length]
     for (const lane of [-0.16, 0.16]) {
       const escort = spawn(m, 'Armor', lane, 3, 1)
@@ -278,7 +293,7 @@ export function direct(m: Mission, dt: number, elapsed = dt) {
     if (m.level.foe === 'Duckmother') for (const lane of [-0.32, 0.32]) spawn(m, 'Chick', lane, 2)
     if (m.level.foe === 'King Quack') for (const lane of [-0.38, 0.38]) spawn(m, 'Duck', lane, 2)
   }
-  if (!boss && !m.previewRock && time >= duration - 0.85 && !m.approaching) {
+  if (!boss && !m.previewRock && time >= duration - 0.85 && !m.beforeBoss) {
     m.previewRock = true
     const next = levelInfo(m.pilot.wave + 1, m.pilot.day)
     if (next.stage === 'Asteroids' || next.stage === 'Meteors') {
@@ -308,6 +323,7 @@ export function direct(m: Mission, dt: number, elapsed = dt) {
     }
   }
   if (boss && m.enemies[0]?.kind === 'Boss') advance(m, m.enemies[0], dt)
+  if (m.beforeBoss && time >= duration && !m.enemies.some(isDuck)) return
   if (m.nextEgg <= 0 && m.enemies.length) {
     // Defer a volley while earlier hazards are still crowding the arena.
     if (m.eggs.length + 3 * m.beams.length >= (boss ? 14 : 6)) {
@@ -349,27 +365,30 @@ export function direct(m: Mission, dt: number, elapsed = dt) {
   }
 }
 
+// Derive motion from the stable id so previews, retries and the dodge simulator agree.
+export function rockSpeed(e: Enemy) {
+  const scale = e.level.stage === 'Meteors' ? 0.82 + ((e.id * 37) % 101) / 250 : 1
+  return (0.27 + e.level.difficulty * 0.14) * scale
+}
+
+export function rockX(e: Enemy, center: number, span: number, t: number) {
+  if (e.level.stage !== 'Meteors') return center + e.lane * span + sin(t * 3 + e.id) * 7
+  const sway = 3 + ((e.id * 7) % 13)
+  const frequency = 1.3 + ((e.id * 13) % 25) / 10
+  const drift = ((e.id % 9) - 4) * t
+  const offset = e.lane * span + sin(t * frequency + e.id) * sway + drift
+  return center + clamp(offset, 12 - span / 2, span / 2 - 12)
+}
+
 export function moveEnemy(m: Mission, e: Enemy, dt: number) {
   e.hit = max(0, e.hit - dt)
   e.exposed = max(0, (e.exposed ?? 0) - dt)
-  if (e.fade) {
-    e.fade = max(0, e.fade - dt)
-    if (!e.fade) m.burst(e, '#dcafff')
-  }
   e.cool -= dt
   const t = (e.age += dt),
     c = m.width * 0.5,
     s = m.span,
     h = m.height
   const { stage, difficulty: d } = e.level
-  // During special rounds the original flight path determines when a survivor leaves.
-  if (e.level !== m.level && e.exit < 0 && (m.boss || m.level.stage === 'Flock')) e.exit = m.boss ? 4.5 : 2.3
-  if (e.exit > 0) e.exit = Math.max(0, e.exit - dt)
-  if ((m.victoryTime || e.exit === 0) && e.kind !== 'Rock' && e.dive < 0) {
-    e.y -= h * 0.65 * dt
-    if (e.y < -50) e.hp = 0
-    return
-  }
   if (t < 0) return
   function follow(x: number, y: number) {
     if (e.rejoining) e.rejoining = !approach(e, x, y, 240 * dt)
@@ -379,7 +398,7 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
     }
   }
   if (e.kind === 'Rock') {
-    follow(c + e.lane * s + sin(t * 3 + e.id) * 7, -36 + t * h * (0.27 + d * 0.14))
+    follow(rockX(e, c, s, t), -36 + t * h * rockSpeed(e))
     if (e.split && e.y > h * 0.33) {
       for (const vx of [-56, 56])
         m.eggs.push({
@@ -411,12 +430,9 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
     }
     return
   }
-  if (e.kind === 'Courier') {
-    follow(
-      c + s * (-0.45 + (0.9 * t) / 6),
-      79 + sin(t * 2) * 16 - 120 * max(0, 1 - t) ** 3 - max(0, t - 6) * 150
-    )
-    if (e.y < -80 && t >= 6) e.hp = 0
+  if (e.kind === 'Courier' && e.slot === undefined) {
+    follow(c + s * 0.38 * sin((t - 3) * PI / 6),
+      79 + sin(t * 2) * 16 - 120 * max(0, 1 - t) ** 3)
     return
   }
   if (e.kind === 'Mine') {
@@ -433,15 +449,24 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
   }
   if (e.dive >= 0) {
     const f = clamp(((e.dive += dt) - 0.63) / (1.65 - d * 0.4), 0, 1)
-    follow(e.spawnX + (e.target - e.spawnX) * sin(f * PI * 0.5), e.spawnY + (h + 28 - e.spawnY) * f * f)
-    if (f >= 1) e.hp = 0
+    // Turn back on screen. Avoid a second collision pass through the pilot.
+    follow(e.spawnX + (e.target - e.spawnX) * sin(f * PI * 0.5), e.spawnY + (h - 17 - e.spawnY) * f * f)
+    if (f >= 1) {
+      e.dive = -1
+      e.cool = 4
+      e.rejoining = true
+    }
     return
   }
 
+  if (e.slot !== undefined) {
+    const cols = s < 300 ? 6 : 8
+    follow(c + ((e.slot % cols + 0.5) / cols - 0.5) * s + sin(t * 2) * 5,
+      44 + Math.floor(e.slot / cols) * min(27, h * 0.08) + sin(t * 2 + e.id) * 4)
+    return
+  }
   const active =
     e.level === m.level &&
-    !e.fade &&
-    e.exit !== 0 &&
     m.canFire &&
     e.y >= 30 &&
     !m.victoryTime &&
@@ -475,7 +500,7 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
       e.links = undefined
       e.cool = 2.6
     }
-    if (e.kind === 'Mother' && m.enemies.length < 15 && e.level === m.level) {
+    if (e.kind === 'Mother' && m.age < m.level.duration && room(m, 2) && e.level === m.level) {
       for (const lane of [-0.08, 0.08]) {
         const child = spawn(m, 'Chick', clamp(e.lane + lane, -0.42, 0.42), e.row, 2)
         child.age = 1
@@ -498,7 +523,7 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
   }
   if (active && (e.kind === 'Ninja' || e.kind === 'Decoy') && e.cool <= 0) {
     m.burst(e, '#b288ff')
-    e.fade = 0.18
+    e.rejoining = true
     e.lane = e.lane >= 0 ? -0.3 : 0.3
     e.side = 0
     e.pattern = 0
@@ -514,7 +539,6 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
     e.cool = 1.8
   }
   const enter = max(0, 1 - t / 1.1) ** 3
-  const retreat = max(0, t - (e.kind === 'Gold' ? 6 : 10))
   let x = c + s * (e.lane + 0.068 * sin(t * 1.62 + e.row)),
     y = 43 + e.row * min(26, h * 0.08)
   if (stage === 'Tornado') {
@@ -559,9 +583,8 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
   if (e.kind === 'Armor' && e.links) {
     const courier = m.enemies.find((a) => a.id === e.links![0])
     if (courier) {
-      e.x = courier.x + e.lane * 150
+      e.x = clamp(courier.x + e.lane * 150, c - s / 2 + 12, c + s / 2 - 12)
       e.y = courier.y + 28
-      if (courier.age >= 6 && e.y < -42) e.hp = 0
       return
     } else {
       e.links = undefined
@@ -572,6 +595,5 @@ export function moveEnemy(m: Mission, e: Enemy, dt: number) {
     e.rejoining = true
     return
   }
-  follow(clamp(x, c - s / 2 + 12, c + s / 2 - 12), max(43, y) - (y + 42) * enter - retreat * 130)
-  if (retreat > 0 && e.y < -44) e.hp = 0
+  follow(clamp(x, c - s / 2 + 12, c + s / 2 - 12), max(43, y) - (y + 42) * enter)
 }

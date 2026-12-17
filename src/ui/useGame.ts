@@ -53,11 +53,12 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   const track = computed(() => {
     if (!visible.value || !audio.value || !soundtrack.value) return null
     if (!game.value) return menu
+    if (game.value.bossDelay) return null
     return screen.value === 'play'
-      ? battleTrack(game.value.level.galaxy, game.value.boss || game.value.approaching)
+      ? battleTrack(game.value.level.galaxy, game.value.boss)
       : null
   })
-  // Decode the finale music before its three-second warning, even offline.
+  // Decode the finale music during the preceding wave, even offline.
   watch(
     () => track.value && game.value?.beforeBoss && player.value,
     (play) => {
@@ -319,6 +320,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
       (e) => {
         if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return
         unlock()
+        if (e.code === 'KeyQ' && screen.value === 'play') game.value?.swapWeapon()
         if (e.code === 'KeyM') toggleAudio()
         if (e.code === 'Escape' || e.code === 'KeyP') {
           if (screen.value === 'play') pause()

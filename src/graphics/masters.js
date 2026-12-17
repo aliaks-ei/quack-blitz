@@ -499,8 +499,9 @@ export function fleet(ctx, invalidate) {
     boss(i, x, y, width) {
       const tile = cache.get('boss' + i)?.canvas
       if (tile && i === 9) {
-        const { a, d, e, f } = ctx.getTransform()
-        if (Math.round(width * a) === tile.width) {
+        const { a, b, c, d, e, f } = ctx.getTransform()
+        // A hit can rotate the hull. The native-size shortcut drops rotation.
+        if (!b && !c && Math.round(width * a) === tile.width) {
           ctx.save()
           ctx.resetTransform()
           ctx.drawImage(tile, Math.round(a * x + e - tile.width / 2), Math.round(d * y + f - tile.height / 2))

@@ -854,6 +854,9 @@ footer,
 .announcement.compact {
   font-size: 1rem;
 }
+.announcement.entrance {
+  top: 61%;
+}
 .announcement span {
   display: block;
   color: white;
@@ -892,6 +895,7 @@ footer strong {
 }
 .blitz span {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   justify-content: center;
   gap: 0.25rem;
@@ -942,7 +946,8 @@ footer strong {
     font-size: 0.74rem;
   }
   .blitz {
-    width: 7.35rem;
+    width: 8.25rem;
+    font-size: 0.68rem;
   }
   .icon {
     min-width: 2.45rem;
@@ -1219,5 +1224,74 @@ main:not(.quiet) .gain {
   .clip-info p {
     margin: 0.25rem auto 0;
     line-height: 1.28;
+  }
+}
+footer .swap {
+  pointer-events: auto;
+  background: #191843ed;
+  border: 0.065rem solid #7569c9;
+  border-radius: 0.56rem;
+  min-height: max(44px, 2.4rem);
+  padding: 0.2rem 0.5rem;
+  font-size: 0.73rem;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-align: left;
+}
+.swap small {
+  display: block;
+  color: white;
+  font-size: 0.68rem;
+  margin-top: 0.12rem;
+}
+
+.home-graphics {
+  position: absolute;
+  right: max(0.9rem, env(safe-area-inset-right));
+  bottom: max(0.8rem, env(safe-area-inset-bottom));
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: #191843f5;
+}
+.home-graphics button {
+  min-height: max(44px, 2rem);
+  border-radius: 0.65rem;
+  padding: 0 0.65em;
+  gap: 0.3em;
+  font-size: clamp(14px, 0.73rem, 24px);
+  font-weight: 800;
+  color: #dedafa;
+}
+.home-graphics svg {
+  width: 1em;
+  height: 1em;
+}
+.home-graphics [aria-pressed='false'] svg,
+.home-graphics .change-style {
+  display: none;
+}
+.home-graphics [aria-pressed='true'] {
+  background: #45417f;
+  color: white;
+}
+.pixel .home-graphics,
+.pixel .home-graphics button {
+  border-radius: 0.15rem;
+}
+@media (max-aspect-ratio: 1/1), (max-width: 520px) {
+  .home-graphics button[aria-pressed] {
+    display: none;
+  }
+  .home-graphics .change-style {
+    display: inline-flex;
+    font-size: clamp(14px, 4vw, 22px);
+    min-width: 6.4em;
+  }
+  .change-style img {
+    width: 1.4em;
+    height: 1.4em;
+    object-fit: contain;
   }
 }
