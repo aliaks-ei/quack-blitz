@@ -25,7 +25,7 @@ async function checkFit(page) {
   return result.height
 }
 
-export async function checkBackups(page, click, btn, career, snap, phone) {
+export async function checkBackups(page, click, btn, career, snap, phone, menuLoaded) {
   await page.reload()
   await click('Settings')
   const height = await checkFit(page)
@@ -125,10 +125,10 @@ export async function checkBackups(page, click, btn, career, snap, phone) {
   await click('Settings')
   await click('Save data')
   await upload(incoming)
-  await click('Replace save')
+  await Promise.all([menuLoaded(), click('Replace save')])
   await btn('Continue').waitFor()
   assert.deepEqual(await career(), { ...other.profile, settings: other.settings })
-  await page.reload()
+  await Promise.all([menuLoaded(), page.reload()])
   await btn('Continue').waitFor()
   await btn('Mute').waitFor()
   await click('Settings')

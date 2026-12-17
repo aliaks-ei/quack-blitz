@@ -132,7 +132,11 @@ async function run(browserType, phone) {
       await click('Back')
       assert.deepEqual(await career(), before)
     }
-    await page.goto(url)
+    // Navigation during the delayed menu fetch can surface as a WebKit access-control error.
+    const menuLoaded = () => page.waitForEvent('requestfinished', {
+      predicate: (request) => request.url().endsWith('/music/01-the-ducks-have-ufos.mp3')
+    })
+    await Promise.all([menuLoaded(), page.goto(url)])
     await btn('Play').waitFor()
     await snap('home')
     const graphics = page.getByRole('group', { name: 'Graphics' })
@@ -282,7 +286,7 @@ async function run(browserType, phone) {
     await click('Leave')
     assert.deepEqual((await career()).checkpoint, campaign)
     await checkSave(page, click, btn, career, snap, phone)
-    await checkBackups(page, click, btn, career, snap, phone)
+    await checkBackups(page, click, btn, career, snap, phone, menuLoaded)
     if (!phone) await checkTabs(page, click, btn, career, url)
     if (browserType === chromium && !phone) {
       // Exercise saved late-game states through the production checkpoint format.
