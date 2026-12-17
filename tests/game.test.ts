@@ -79,7 +79,7 @@ test('all weapon swaps preserve stacks and emit their own volleys', () => {
     duck.y = 50
     step(m, 1)
     assert.equal(m.pilot.gun, 6)
-    assert.equal(m.shots.length, weapon === 'Pulse' ? 3 : 1)
+    assert.equal(m.shots.length, weapon === 'Pulse' ? 3 : weapon === 'Homing' || weapon === 'Ricochet' ? 2 : 1)
     assert.ok(m.shots.every((a) => a.weapon === weapon))
   }
 })
@@ -313,17 +313,18 @@ test('Blitz works against lingering hazards in both non-shooting rounds', () => 
   }
 })
 
-test('incoming squads overlap retreating ducks and rocks keep their trajectory', () => {
+test('incoming squads overlap surviving ducks and rocks keep their trajectory', () => {
   const m = boundary()
   const duck = spawn(m, 'Duck', 0.4, 3)
+  m.p.reload = 30 // Isolate survival from player auto-fire.
   duck.age = 2
   step(m, 1)
   const age = duck.age
   step(m, 32)
-  assert.ok(m.enemies.includes(duck) && duck.age > age && duck.exit > 0)
+  assert.ok(m.enemies.includes(duck) && duck.age > age && duck.slot === 0)
   assert.ok(m.enemies.some((e) => e.level === m.level))
   step(m, 185)
-  assert.ok(!m.enemies.includes(duck))
+  assert.ok(m.enemies.includes(duck))
   const rocks = boundary(3)
   const rock = spawn(rocks, 'Rock', 0.3)
   rock.age = 1
@@ -348,13 +349,18 @@ test('crowded arena defers attacks without cancelling hazards', () => {
   assert.equal(m.eggs.length, 6)
 })
 
-test('boss entry gives warning and the last victory keeps hazards moving safely', () => {
+test('boss entry waits for the last kill and a quiet beat and the last victory keeps hazards moving safely', () => {
   const m = boundary(11)
   const survivor = spawn(m, 'Armor', 0.4, 1)
   survivor.age = 2
   step(m, 25)
-  assert.equal(m.boss, true)
+  assert.equal(m.boss, false)
   assert.ok(m.enemies.includes(survivor))
+  m.hit(survivor, 999, survivor)
+  step(m, 20)
+  assert.equal(m.boss, false)
+  step(m, 3)
+  assert.equal(m.boss, true)
   assert.equal(m.checkpoint.wave, 12)
   assert.equal(m.enemies[0].kind, 'Boss')
   assert.ok(m.nextEgg > 1.7)
@@ -468,7 +474,7 @@ test('final hit freezes play through the explosion and three laughs before game 
   assert.equal(m.checkpoint.lives, 3)
 })
 
-test('survivors finish their own flight during Asteroids, Treasure and Meteors', () => {
+test('survivors stay targetable during Asteroids, Treasure and Meteors', () => {
   for (const wave of [2, 5, 14]) {
     const m = boundary(wave)
     m.p.immune = 20
@@ -480,7 +486,9 @@ test('survivors finish their own flight during Asteroids, Treasure and Meteors',
     assert.ok(m.shots.length)
     assert.ok(m.drops.length || m.enemies.some((e) => e.kind === 'Rock') || m.squads > 0)
     step(m, 500)
-    assert.ok(!m.enemies.includes(duck))
+    assert.ok(m.enemies.includes(duck) && m.hasTarget(duck))
+    m.hit(duck, 999, duck)
+    step(m, 1)
     assert.equal(m.canFire, wave === 14)
   }
 })
@@ -512,4 +520,60 @@ test('Duckmother nests hatch separately and destroying the second cancels its ha
   nests[1].hp = 0
   step(m, 50)
   assert.ok(m.enemies.filter((e) => e.kind === 'Chick').length <= chicks)
+})
+
+test('swapping weapons preserves power, reload and the special through a wave checkpoint', () => {
+  const m = game()
+  m.collect('Power Up')
+  m.collect('Laser')
+  m.p.reload = 0.15
+  m.swapWeapon()
+  assert.equal(m.pilot.weapon, 'Pulse')
+  assert.equal(m.alternate, 'Laser')
+  assert.equal(m.p.reload, 0.15)
+  m.age = m.level.duration
+  step(m, 1)
+  const profile = createProfile()
+  profile.checkpoint = m.checkpoint
+  const saved = readCareer(JSON.stringify(profile)).profile.checkpoint
+  assert.ok(saved)
+  const resumed = new Mission(saved, 480, 300)
+  resumed.swapWeapon()
+  assert.equal(resumed.pilot.weapon, 'Laser')
+  assert.equal(resumed.tier, 2)
+  resumed.swapWeapon()
+  resumed.collect('Tesla')
+  resumed.swapWeapon()
+  assert.equal(resumed.alternate, 'Tesla')
+})
+
+test('crowd limits include survivors, hatches and scheduled entries without culling ducks', () => {
+  for (const width of [240, 480]) {
+    const m = new Mission(fresh(start, 37), width, 300)
+    m.p.immune = m.p.reload = 400
+    const seen = new Set<number>()
+    for (let i = 0; i < 60 * 300; i++) {
+      m.tick(idle())
+      const live = m.enemies.filter(e => e.kind !== 'Mine' && e.kind !== 'Rock')
+      for (const e of live) seen.add(e.id)
+      assert.equal(live.length, seen.size)
+      assert.ok(live.length <= (width === 240 ? 12 : 24))
+    }
+    assert.ok(seen.size >= 8)
+  }
+})
+
+test('meteors have distinct reproducible descent and lateral motion', () => {
+  function paths() {
+    const m = game(15)
+    assert.equal(m.level.stage, 'Meteors')
+    return Array.from({ length: 6 }, () => {
+      const rock = spawn(m, 'Rock', 0)
+      moveEnemy(m, rock, 0.6)
+      return [rock.x, rock.y]
+    })
+  }
+  const first = paths()
+  assert.deepEqual(paths(), first)
+  for (const axis of [0, 1]) assert.equal(new Set(first.map(p => p[axis])).size, 6)
 })

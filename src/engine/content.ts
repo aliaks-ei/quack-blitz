@@ -48,11 +48,11 @@ export const weaponSymbols: Record<Weapon, string> = {
 export const weaponGuide: Record<Weapon, string> = {
   Pulse: 'Staggered gold bolts stop at the first target. Power widens the fan, then speeds it up.',
   Laser:
-    'Charge once for 0.55s, then pierce a column continuously. Hold on a Guard to open its shield. Power adds damage.',
+    'Fire a wide, piercing beam instantly. Hold on a Guard to open its shield. Power adds damage.',
   Tesla:
-    'Hit one duck and arc to nearby neighbors. Power adds links, up to four. Isolated ducks break the chain.',
-  Homing: 'Follow a moving target. Power improves tracking, but an escort can intercept the dart.',
-  Ricochet: 'Bank off one wall to hit from an angle. Power widens the bolt and strengthens the rebound.'
+    'Hit one duck and arc to nearby neighbors. Power adds links, up to four. Isolated targets take extra damage.',
+  Homing: 'Two darts split between targets or converge on a lone enemy. Power improves tracking.',
+  Ricochet: 'Fire straight ahead and bank a second bolt toward a target. Power widens the bolt and strengthens the rebound.'
 }
 export const enemies = [
   'Duck',
@@ -151,6 +151,7 @@ export interface Checkpoint extends Loadout {
   score: number
   gun: number
   weapon: Weapon
+  reserve?: Exclude<Weapon, 'Pulse'>
   lives: number
   shield: boolean
   magnetUsed: boolean

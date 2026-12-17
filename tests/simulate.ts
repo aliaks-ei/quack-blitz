@@ -1,3 +1,4 @@
+import { rockSpeed, rockX } from '../src/engine/director'
 import { Mission, STEP } from '../src/engine/mission'
 import { fresh, clockText } from '../src/engine/content'
 import { idle, distance } from '../src/engine/entities'
@@ -71,7 +72,7 @@ for (; n < 60 * 60 * 130 && m.state !== 'won'; n++) {
       .filter((d) => d.y > h * 0.44 && d.y < p.y + 25)
       .sort((a, b) => distance(a, p) - distance(b, p))[0]
     const foe = m.enemies
-      .filter((e) => e.y > 25 && !e.cargo)
+      .filter((e) => m.hasTarget(e) && (!e.cargo || !m.enemies.some((a) => a.links?.includes(e.id))))
       .sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0]
     // Use observed motion, since each boss now follows its own path.
     const core = m.boss ? m.enemies[0] : undefined
@@ -93,10 +94,6 @@ for (; n < 60 * 60 * 130 && m.state !== 'won'; n++) {
       aim = w * (0.5 + 0.39 * Math.sin(m.age * (0.35 + offset * 0.17) + retry))
     }
     const reach = Math.min(306, Math.max(190, m.span * 0.68))
-    if (boss && m.pilot.weapon === 'Ricochet') {
-      const bank = m.bank === 1 ? -1 : 1
-      aim = w / 2 + bank * w * 0.15 - (boss.x - w / 2)
-    }
     const lanes = m.beams
     if (lanes.length) {
       let safe = Infinity,
@@ -148,8 +145,8 @@ for (; n < 60 * 60 * 130 && m.state !== 'won'; n++) {
 
       for (const enemy of m.enemies) {
         if (enemy.kind === 'Rock') {
-          const eta = (row - enemy.y) / (h * (0.27 + enemy.level.difficulty * 0.14))
-          const x = w / 2 + enemy.lane * m.span + Math.sin((enemy.age + eta) * 3 + enemy.id) * 7
+          const eta = (row - enemy.y) / (h * rockSpeed(enemy))
+          const x = rockX(enemy, w / 2, m.span, enemy.age + eta)
           avoid(x, eta, 24)
           if (eta > -0.2 && eta < 0.23) avoid(enemy.x, 0.14, 24)
         }

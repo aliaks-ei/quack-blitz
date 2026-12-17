@@ -93,6 +93,24 @@ function cycleFocus(event: KeyboardEvent) {
           <button aria-label="Hangar" @click="open('hangar')"><Icon name="ship" />Hangar</button>
         </div>
       </nav>
+      <div class="home-graphics" role="group" aria-label="Graphics">
+        <button
+          v-for="(name, i) in ['Modern', 'Pixel']"
+          :key="name"
+          :aria-pressed="modern === (i === 0)"
+          @click="graphics(i === 0)"
+        >
+          <Icon name="check" />{{ name }}
+        </button>
+        <button
+          class="change-style"
+          :aria-label="modern ? 'Switch to Pixel' : 'Switch to Modern'"
+          @click="graphics(!modern)"
+        >
+          <img :src="previews[modern ? 1 : 0]" :class="{ crisp: modern }" alt="" />
+          {{ modern ? 'Pixel' : 'Modern' }}
+        </button>
+      </div>
     </template>
     <nav
       v-if="screen === 'home' || screen === 'play'"
@@ -150,7 +168,7 @@ function cycleFocus(event: KeyboardEvent) {
             }}<span v-if="game.pilot.day"> / 6</span></strong
           >
           <small :style="{ color: game.level.color }">{{
-            game.boss ? game.level.foe + ' · ' + game.phase : game.level.name
+            game.boss ? game.level.foe + ' · ' + game.phase : game.clearing ? (game.bossDelay ? 'Incoming!' : 'Clear the field') : game.level.name
           }}</small>
         </div>
         <div
@@ -167,7 +185,7 @@ function cycleFocus(event: KeyboardEvent) {
       <div
         v-if="game.bannerTime > 0"
         class="announcement"
-        :class="{ compact: game.compactBanner }"
+        :class="{ compact: game.compactBanner, entrance: game.boss && game.banner === game.level.foe }"
         role="status"
         :style="{ opacity: Math.min(1, game.bannerTime * 4) }"
       >
@@ -213,7 +231,19 @@ function cycleFocus(event: KeyboardEvent) {
         </button>
         <span v-else>{{ game.level.stage === 'Treasure' ? 'Catch stars' : 'Dodge rocks' }}</span>
         <strong v-if="game.combo >= 2">{{ game.combo }}× combo</strong>
-        <span v-if="game.canFire" :style="{ color: colors[game.pilot.weapon] }"
+        <button
+          v-if="game.canFire && game.alternate"
+          class="swap"
+          :aria-label="'Switch to ' + game.alternate + ', currently ' + game.pilot.weapon + ' level ' + game.tier"
+          aria-keyshortcuts="Q"
+          @click="game.swapWeapon(); ($event.currentTarget as HTMLButtonElement).blur()"
+        >
+          <img :src="badges[weapons.indexOf(game.pilot.weapon)]" class="badge" alt="" />
+          <span :style="{ color: colors[game.pilot.weapon] }">{{ game.pilot.weapon }} · Lv {{ game.tier }}
+            <small>{{ touch ? 'Tap' : 'Q' }} ⇄ {{ game.alternate }}</small>
+          </span>
+        </button>
+        <span v-else-if="game.canFire" :style="{ color: colors[game.pilot.weapon] }"
           ><img :src="badges[weapons.indexOf(game.pilot.weapon)]" class="badge" alt="" />
           {{ game.pilot.weapon }} · Lv {{ game.tier }}</span
         >
@@ -317,6 +347,9 @@ function cycleFocus(event: KeyboardEvent) {
             </p>
             <template v-if="screen === 'pause'">
               <button class="primary compact" @click="show('play')">Resume</button>
+              <button v-if="game.alternate" class="row" @click="game.swapWeapon(); show('play')">
+                Switch to {{ game.alternate }} and resume
+              </button>
               <div class="links">
                 <button aria-label="Settings" @click="open('settings')">
                   <Icon name="settings" />Settings</button

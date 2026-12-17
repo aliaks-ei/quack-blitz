@@ -5,7 +5,7 @@ import { shielded } from './director'
 import { guarded } from './finales'
 const { min, max, abs, hypot, sin, cos } = Math
 const cadence = { Pulse: 0.18, Laser: 0.18, Tesla: 0.275, Homing: 0.255, Ricochet: 0.17 }
-const power = { Pulse: 1, Laser: 0.64, Tesla: 1.85, Homing: 1.7, Ricochet: 1.7 }
+const power = { Pulse: 1, Laser: 1, Tesla: 2.45, Homing: 1.6, Ricochet: 2 }
 export function fire(m: Mission) {
   const { weapon, ship } = m.pilot,
     tier = max(m.blitz ? 3 : 1, m.tier),
@@ -16,7 +16,7 @@ export function fire(m: Mission) {
   const rate = cadence[weapon] - (weapon === 'Pulse' ? max(0, tier - 4) * 0.016 : 0)
   p.reload = rate * (m.blitz ? 0.63 : 1)
   const bolt = (kind: Weapon, x: number, angle: number, delay = 0, helper = false) => {
-    const radius = kind === 'Ricochet' ? 2 + tier * 0.55 : 1.65
+    const radius = kind === 'Ricochet' ? 2 + tier * 0.55 : kind === 'Laser' ? 3 : 1.65
     const shot: Shot = {
       x,
       y: p.y - 10,
@@ -29,19 +29,28 @@ export function fire(m: Mission) {
       delay,
       offset: x - p.x,
       hit: [],
-      life: kind === 'Laser' ? 0.55 : 2.5,
-      charging: kind === 'Laser',
+      life: kind === 'Laser' ? 0 : 2.5,
       source: helper ? 'Wingman' : shipsource
     }
     m.track(shot)
     m.shots.push(shot)
+    return shot
   }
   const shipsource = ship === 0 ? 'Comet' : 'pilot'
   const bank =
     weapon === 'Ricochet'
       ? (m.bank *= -1) * Math.atan2(m.span * 0.94, max(80, p.y - max(80, m.height * 0.22)))
       : 0
-  if (!sustained) bolt(weapon, p.x, bank)
+  if (!sustained) {
+    const primary = bolt(weapon, p.x, 0)
+    if (weapon === 'Ricochet') bolt(weapon, p.x, bank)
+    if (weapon === 'Homing') {
+      const first = nearest(m, p, (e) => e.y < p.y)
+      const second = nearest(m, p, (e) => e !== first && e.y < p.y)
+      primary.lock = first?.id
+      bolt(weapon, p.x + (p.x > m.width / 2 ? -7 : 7), 0, 0.045).lock = (second ?? first)?.id
+    }
+  }
   if (weapon === 'Pulse')
     for (let i = 1; i <= (tier >= 4 ? 4 : tier >= 2 ? 2 : 0); i++) {
       const angle = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.13
@@ -121,8 +130,7 @@ function contacts(m: Mission, s: Shot, from: Point, to: Point, t0 = 0, t1 = 1) {
 function blocked(m: Mission, s: Shot, e: Enemy, v: Point) {
   if (
     guarded(m, e) ||
-    (e.cargo &&
-      (e.age >= 6 || m.enemies.some((b) => b.hp > 0 && b.kind === 'Armor' && b.links?.includes(e.id))))
+    (e.cargo && m.enemies.some((b) => b.hp > 0 && b.kind === 'Armor' && b.links?.includes(e.id)))
   )
     return true
   if (!shielded(m, e)) return false
@@ -193,23 +201,15 @@ export function moveShot(m: Mission, s: Shot, dt: number) {
       return false
     }
     s.tier = max(m.blitz ? 3 : 1, m.tier)
-    s.charging = s.life > 1e-8
-    if (s.charging) {
-      s.life = max(0, s.life - dt)
-      s.x = m.p.x
-      s.y = m.p.y - 10
-      s.beam = 0
-      return true
-    }
+    s.charging = false
     // A held Comet lane doubles the existing beam briefly. A second
     // persistent shot would stack forever and bypass the contact limiter.
     if (m.pilot.ship === 0 && m.hold >= 0.8) {
       m.hold = 0
       m.flare = 0.2
     }
-    // Match the former burst damage averaged over firing and recharge.
     const focused = m.pilot.ship === 0 && m.flare > 0
-    s.damage = ((power.Laser + 0.09 * (s.tier - 1)) * (focused ? 2 : 1)) / (m.blitz ? 0.63 : 1)
+    s.damage = ((power.Laser + 0.24 * (s.tier - 1)) * (focused ? 2 : 1)) / (m.blitz ? 0.63 : 1)
     laser(m, s, dt)
     return true
   }
@@ -237,7 +237,9 @@ export function moveShot(m: Mission, s: Shot, dt: number) {
     if (hit) {
       const { at, e } = hit
       Object.assign(s, at)
-      const landed = strike(m, s, e, at, { x: s.vx, y: s.vy }, s.damage, hit.armor)
+      const isolated = s.weapon === 'Tesla' && !nearest(m, e, (b) => b !== e, 110 ** 2)
+      const damage = isolated ? s.damage * (1.3 + 0.1 * tier) : s.damage
+      const landed = strike(m, s, e, at, { x: s.vx, y: s.vy }, damage, hit.armor)
       s.end = 'absorbed'
       if (landed && s.weapon === 'Tesla') {
         m.fx('Tesla')
@@ -259,7 +261,13 @@ export function moveShot(m: Mission, s: Shot, dt: number) {
     m.impact(s.id!, 0, 'wall', s, { x: s.vx, y: s.vy }, 'reflected', 0)
     m.fx('rail')
     s.bounced = true
-    s.vx *= -1
+    const target = nearest(m, s, (e) => e.y < s.y && (e.x - s.x) * s.vx < 0)
+    if (target) {
+      const angle = Math.atan2(target.x - s.x, s.y - target.y)
+      const speed = hypot(s.vx, s.vy)
+      s.vx = speed * sin(angle)
+      s.vy = -speed * cos(angle)
+    } else s.vx *= -1
     s.damage *= 1 + tier * 0.15
     start = t
   }
@@ -272,7 +280,7 @@ export function incoming(m: Mission, dt: number) {
   const p = m.p,
     prev = m.lastPilot
   for (const e of m.enemies) {
-    if (e.age < 0 || e.hp <= 0 || e.fade || e.role === 'echo') continue
+    if (e.age < 0 || e.hp <= 0 || e.role === 'echo') continue
     const t = sweep(prev, p, e, e.w + 5, e.h + 5, e.prev)
     if (t === Infinity) continue
     const v = { x: p.x - e.x, y: p.y - e.y }

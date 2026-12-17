@@ -11,7 +11,6 @@ export interface Entity {
   end?: 'destroyed' | 'collected' | 'escaped' | 'expired' | 'transformed' | 'absorbed'
 }
 export interface Enemy extends Point, Entity {
-  fade?: number
   exposed?: number
   hot?: boolean
   role?: string
@@ -19,7 +18,8 @@ export interface Enemy extends Point, Entity {
 
   group: number
   side: number
-  exit: number
+  slot?: number
+  snap?: number
   cargo?: Weapon
   marked?: boolean
   hatch?: number
@@ -145,7 +145,6 @@ export function approach(p: Point, x: number, y: number, step: number) {
 export function targetable(e: Enemy, height: number) {
   return (
     e.role !== 'echo' &&
-    !e.fade &&
     e.age >= 0 &&
     e.hp > 0 &&
     e.y >= 27 &&

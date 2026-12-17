@@ -31,7 +31,7 @@ import {
   type Input,
   type Beam
 } from './entities'
-import { direct, moveEnemy } from './director'
+import { isDuck, direct, moveEnemy } from './director'
 import { fire, moveShot, incoming, beamX } from './combat'
 import { gate, guarded, partBroken, force } from './finales'
 
@@ -75,8 +75,22 @@ export class Mission {
   get beforeBoss() {
     return !this.boss && this.level.local === (this.pilot.day ? 5 : 11)
   }
-  get approaching() {
-    return this.beforeBoss && this.level.duration - this.age <= 3
+  bossDelay = 0
+  get clearing() {
+    return this.beforeBoss && this.age >= this.level.duration
+  }
+  get alternate() {
+    return this.pilot.weapon === 'Pulse' ? this.pilot.reserve : 'Pulse'
+  }
+  swapWeapon() {
+    const next = this.alternate
+    if (!next || this.defeatTime || this.victoryTime) return
+    const a = this.pilot
+    if (a.weapon === 'Laser') this.stopLaser()
+    if (a.weapon === 'Pulse') delete a.reserve
+    else a.reserve = a.weapon
+    a.weapon = next
+    this.fx('pickup')
   }
   combo = 0
   chain = 0
@@ -108,6 +122,8 @@ export class Mission {
   flare = 0
   muzzle = 0
   restored = 0
+  // Brief visual poses for one-hit kills. They never participate in combat.
+  koPoses: Enemy[] = []
   tickId = 0
   impacts: Impact[] = []
   pending: Loot[] = []
@@ -253,6 +269,7 @@ export class Mission {
       ...this.pending,
       ...this.copies,
       ...this.impacts,
+      ...this.koPoses,
       this.ghost,
       this.origin,
       this.lastPilot,
@@ -311,6 +328,16 @@ export class Mission {
   private begin(bonus = 0) {
     const afterBoss = this.boss
     const a = this.pilot
+    this.bossDelay = 0
+    let slot = 0
+    for (const e of this.enemies) {
+      if (!isDuck(e)) continue
+      e.slot = slot++
+      e.rejoining = true
+      e.marked = false
+      e.cool = Infinity
+      if (e.kind !== 'Armor') e.links = undefined
+    }
     this.previous = this.level
     this.level = levelInfo(a.wave, a.day)
     this.hits = this.killCharge = this.lastSize = this.lastSpawn = 0
@@ -335,7 +362,7 @@ export class Mission {
     this.nextEgg = this.boss ? 2.45 : this.nextSpawn + 1.25
     const title = this.boss ? foe : stage === 'Flock' ? (local === 1 ? name : 'Wave ' + a.wave) : stage
     const reward = bonus === 1500 ? 'Perfect! +1,500' : bonus === 900 ? 'No lives lost +900' : '+500'
-    const hint = tips[stage] || (a.wave === 1 ? 'Move to dodge · auto fire' : name)
+    const hint = tips[stage] || (a.wave === 1 ? 'Move to dodge · auto fire' : title === name ? '' : name)
     if (bonus && ordinary) this.message(title, 1.2, reward, true)
     else this.message(title, 1.65, bonus ? reward + ' · ' + hint : hint, !!bonus)
     this.onWave()
@@ -556,6 +583,7 @@ export class Mission {
           if (a.weapon === 'Laser') this.stopLaser()
           if (a.weapon === 'Laser' || type === 'Laser') this.p.reload = 0
         }
+        if (type !== 'Pulse') delete a.reserve
         a.weapon = type
         msg = type + ' Lv ' + this.tier
     }
@@ -566,6 +594,10 @@ export class Mission {
   private kill(e: Enemy, at: Point) {
     const a = this.pilot
     e.end = 'destroyed'
+    if (isDuck(e) && this.koPoses.length < 24) {
+      e.snap = 0.16
+      this.koPoses.push(e)
+    }
     a.kills++
     this.combo = this.chain ? min(5, this.combo + 1) : 1
     this.chain = 1.75
@@ -579,6 +611,7 @@ export class Mission {
     this.charge(boss ? 25 : charge)
     this.burst(e, e.kind === 'Gold' ? '#ffcd16' : '#60edff', boss ? 85 : 9)
     this.fx('pop')
+    if (e.cargo) this.drop(at.x, at.y, e.cargo)
     if (e.level === this.level) {
       const cleared = !this.enemies.some(
         (b) =>
@@ -592,7 +625,6 @@ export class Mission {
         this.drop(at.x, at.y, 'Power Up', { recovery: a.gun === 1, source: String(e.id) })
       }
       if (e.cargo) {
-        this.drop(at.x, at.y, e.cargo)
         a.couriers = min(3, a.couriers + 1)
         if (a.couriers === 3) this.medals |= 1
       }
@@ -645,6 +677,7 @@ export class Mission {
     }
     e.hp -= amount
     e.hit = 0.075
+    if (!e.snap || e.snap <= 0.04) e.snap = e.kind === 'Boss' ? 0.23 : 0.16
     if (e.hp < 1e-7) this.kill(e, at)
   }
   private finish() {
@@ -767,6 +800,10 @@ export class Mission {
   tick(input: Input, dt = STEP) {
     if (this.state !== 'flying') return
     this.tickId++
+    compact(this.koPoses, (e) => {
+      e.snap = (e.snap ?? 0) - dt
+      return e.snap > 0
+    })
     compact(this.impacts, (i) => (i.life -= dt) > 0)
     if (this.defeatTime) {
       // Stop combat and the run clock immediately. Keep the final explosion on the simulation clock.
@@ -818,6 +855,7 @@ export class Mission {
       const e = this.enemies[i]
       e.prev = { x: e.x, y: e.y }
       if (e.hp <= 0) continue
+      if (e.snap) e.snap = max(0, e.snap - dt)
       moveEnemy(this, e, e.kind === 'Boss' || e.kind === 'Part' ? dt : world)
       if (e.hp <= 0 && e.level === this.level && (e.marked || e.kind === 'Gold')) this.missedMark = true
     }
@@ -849,7 +887,13 @@ export class Mission {
     if (a.lives <= 0) return
     this.pickups(dt)
     const complete = this.boss ? chief?.kind === 'Boss' && chief.hp <= 0 : this.age >= this.level.duration
-    if (!this.victoryTime && complete) this.finish()
+    if (!this.victoryTime && complete) {
+      if (!this.beforeBoss) this.finish()
+      else if (!this.enemies.length && !this.eggs.length && !this.beams.length) {
+        this.bossDelay += dt
+        if (this.bossDelay >= 0.35 - 1e-8) this.finish()
+      }
+    }
     compact(this.points, (b) => {
       b.y -= dt * 21
       return (b.life -= dt) > 0

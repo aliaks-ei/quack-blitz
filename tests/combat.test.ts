@@ -54,7 +54,7 @@ test('Laser tracks actual contact time, pierces in order and ticks at 100ms', ()
   m.collect('Laser')
   fire(m)
   const laser = m.shots[0]
-  for (let i = 0; i < 64; i++) {
+  for (let i = 0; i < 31; i++) {
     m.tickId++
     moveShot(m, laser, STEP)
   }
@@ -68,20 +68,20 @@ test('Laser tracks actual contact time, pierces in order and ticks at 100ms', ()
   assert.equal(ticks.length, 2)
   assert.equal(ticks[1].tick - ticks[0].tick, 6)
 })
-test('Laser charges once, tracks the pilot and scales live without stacking or retaining old targets', () => {
+test('Laser fires immediately, tracks the pilot and scales live without stacking or retaining old targets', () => {
   const m = arena(1)
   m.collect('Laser')
   const target = enemy(m, 240, 110, 500)
   fire(m)
   const beam = m.shots[0]
-  for (let i = 0; i < 633; i++) {
+  for (let i = 0; i < 600; i++) {
     m.tickId++
     if (i % 11 === 0) fire(m)
     assert.equal(m.shots.length, 1)
     assert.ok(moveShot(m, beam, STEP))
-    assert.equal(beam.charging, i < 33)
+    assert.equal(beam.charging, false)
   }
-  assert.ok(Math.abs(500 - target.hp - 100 * 0.64) < 1e-6)
+  assert.ok(Math.abs(500 - target.hp - 100) < 1e-6)
   m.collect('Power Up')
   m.p.x += 60
   for (let i = 0; i < 7; i++) {
@@ -92,7 +92,7 @@ test('Laser charges once, tracks the pilot and scales live without stacking or r
   assert.equal(beam.charging, false)
   assert.equal(beam.nextHit?.size, 0)
   assert.equal(beam.tier, 2)
-  assert.equal(beam.damage, 0.73)
+  assert.equal(beam.damage, 1.24)
   m.blitz = 1
   moveShot(m, beam, STEP)
   assert.equal(beam.tier, 3)
@@ -104,7 +104,7 @@ test('Laser charges once, tracks the pilot and scales live without stacking or r
   assert.equal(m.p.reload, 0)
   m.collect('Laser')
   fire(m)
-  assert.equal(m.shots[0].charging, true)
+  assert.equal(m.shots[0].life, 0)
 })
 test('Comet strengthens the live beam, escorts still fire and defeat cuts power', () => {
   const m = arena()
@@ -122,10 +122,9 @@ test('Comet strengthens the live beam, escorts still fire and defeat cuts power'
     const beams = m.shots.filter((s) => s.weapon === 'Laser')
     assert.equal(beams.length, 1)
     for (const s of m.shots) if (s.source === 'Wingman') helpers.add(s.id!)
-    if (i < 33) continue
     assert.equal(beams[0].charging, false)
-    if (m.flare) focused ||= beams[0].damage === 1.28
-    else normal ||= beams[0].damage === 0.64
+    if (m.flare) focused ||= beams[0].damage === 2
+    else normal ||= beams[0].damage === 1
   }
   assert.ok(normal && focused)
   assert.ok(helpers.size > 2)
@@ -144,6 +143,7 @@ test('Tesla visits each neighbor once, Homing can be intercepted and Ricochet ba
   moveShot(n, { ...bolt('Homing'), lock: target.id }, STEP)
   assert.equal(escort.hp, 0)
   assert.equal(target.hp, 1)
+  target.hp = 0
   const b = bolt('Ricochet')
   Object.assign(b, { x: 465, y: 160, vx: 1200, vy: 0, radius: 2 })
   assert.ok(moveShot(n, b, STEP))
@@ -314,7 +314,7 @@ test('deferred drops never overwrite existing metadata or credit old routes', ()
   m.tick(idle())
   assert.equal(m.routes[1], 0)
 })
-test('courier escape and teleport are visible, harmless transitions', () => {
+test('couriers stay in play and dashing ducks remain targetable', () => {
   const m = arena()
   const c = spawn(m, 'Courier', 0)
   c.cargo = 'Laser'
@@ -322,16 +322,18 @@ test('courier escape and teleport are visible, harmless transitions', () => {
   moveEnemy(m, c, STEP)
   assert.ok(c.hp > 0)
   for (let i = 0; i < 90; i++) moveEnemy(m, c, STEP)
-  assert.equal(c.hp, 0)
-  assert.ok(c.y < 0)
+  assert.ok(c.hp > 0 && m.hasTarget(c))
   assert.equal(m.pilot.kills, 0)
+  moveShot(m, { ...bolt('Pulse'), x: c.x, damage: 100 }, STEP)
+  assert.equal(c.end, 'destroyed')
+  assert.equal(m.koPoses[0], c)
   for (const kind of ['Ninja', 'Decoy'] as const) {
     const e = spawn(m, kind, 0.2)
     e.age = 2
     e.cool = 0
     e.y = 55
     moveEnemy(m, e, STEP)
-    assert.ok(e.fade && !m.hasTarget(e))
+    assert.ok(e.rejoining && m.hasTarget(e))
   }
 })
 test('four phases clamp overkill and final eye only takes damage when open', () => {
@@ -408,7 +410,7 @@ test('continuous lifecycle at squad changes, including skipped deaths and resize
     if (i === 680) m.resize(480, 300)
     m.tick(idle())
     for (const e of m.enemies) {
-      if (!e.prev || e.fade || e.age <= STEP || e.prev.y < 0 || e.y < 0) continue
+      if (!e.prev || e.age <= STEP || e.prev.y < 0 || e.y < 0) continue
       assert.ok(Math.hypot(e.x - e.prev.x, e.y - e.prev.y) < 24, 'jump ' + e.kind + ' ' + e.id)
     }
     assert.deepEqual(

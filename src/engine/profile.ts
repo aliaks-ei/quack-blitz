@@ -74,7 +74,9 @@ const profileKeys = Object.keys(createProfile()) as (keyof Profile)[]
 const checkpointKeys = Object.keys(fresh(createProfile())) as (keyof Checkpoint)[]
 function validCheckpoint(c: unknown): c is Checkpoint {
   return (
-    exactKeys(c, checkpointKeys) &&
+    (exactKeys(c, checkpointKeys) ||
+      (exactKeys(c, [...checkpointKeys, 'reserve']) && c.weapon === 'Pulse' &&
+        weapons.some((w) => w !== 'Pulse' && w === c.reserve))) &&
     count(c.recovery, 2) &&
     count(c.couriers, 3) &&
     loadout(c) &&
