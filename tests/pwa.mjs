@@ -3,20 +3,22 @@ import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 let revision = 'A'
+const files = [
+  ['/index.html', 'text/html'],
+  ['/sw.js', 'text/javascript'],
+  ['/game.webmanifest', 'application/manifest+json'],
+  ['/icon-192.png', 'image/png'],
+  ['/icon-512.png', 'image/png']
+]
 const server = createServer((req, res) => {
   const path = req.url === '/' ? '/index.html' : req.url
-  if (!/^\/(index.html|sw.js|game.webmanifest|icon-(192|512).png)$/.test(path)) {
+  const file = files.find(([name]) => name === path)
+  if (!file) {
     res.writeHead(404).end()
     return
   }
-  const type = path.endsWith('html')
-    ? 'text/html'
-    : path.endsWith('js')
-      ? 'text/javascript'
-      : path.endsWith('png')
-        ? 'image/png'
-        : 'application/manifest+json'
-  const data = readFileSync('dist' + path)
+  const [name, type] = file
+  const data = readFileSync('dist' + name)
   res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' })
   res.end(
     path === '/sw.js'
