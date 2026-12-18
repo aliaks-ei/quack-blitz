@@ -1766,9 +1766,17 @@ textarea {
 /* One labelled row of choices, styled like the home Modern / Retro switch. */
 .segmented-field {
   display: grid;
-  gap: 0.15rem;
-  margin-block: 0.55rem 0.3rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 0.5rem;
+  margin-block: 0.45rem 0.2rem;
   text-align: left;
+}
+.segmented-field .segmented {
+  grid-column: 1 / -1;
+}
+.field-hint {
+  text-align: right;
 }
 .field-label {
   font-size: max(14px, 0.8rem);
