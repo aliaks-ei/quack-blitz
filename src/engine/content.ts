@@ -35,7 +35,7 @@ export const ships = [
   }
 ]
 export const skins = ['#ff415c', '#59f6ff', '#ffd056', '#b991ff']
-export const trails = ['#44ebff', '#ff7bee', '#ffc35b', '#8aff9f']
+export const trails = ['#44ebff', '#ff7bee', '#ffc35b', '#8aff9f', '#ffdf54']
 export const weapons = ['Pulse', 'Laser', 'Tesla', 'Homing', 'Ricochet'] as const
 export type Weapon = (typeof weapons)[number]
 export const weaponSymbols: Record<Weapon, string> = {
@@ -47,12 +47,12 @@ export const weaponSymbols: Record<Weapon, string> = {
 }
 export const weaponGuide: Record<Weapon, string> = {
   Pulse: 'Staggered gold bolts stop at the first target. Power widens the fan, then speeds it up.',
-  Laser:
-    'Fire a wide, piercing beam instantly. Hold on a Guard to open its shield. Power adds damage.',
+  Laser: 'Fire a wide, piercing beam instantly. Hold on a Guard to open its shield. Power adds damage.',
   Tesla:
     'Hit one duck and arc to nearby neighbors. Power adds links, up to four. Isolated targets take extra damage.',
   Homing: 'Two darts split between targets or converge on a lone enemy. Power improves tracking.',
-  Ricochet: 'Fire straight ahead and bank a second bolt toward a target. Power widens the bolt and strengthens the rebound.'
+  Ricochet:
+    'Fire straight ahead and bank a second bolt toward a target. Power widens the bolt and strengthens the rebound.'
 }
 export const enemies = [
   'Duck',
@@ -146,6 +146,17 @@ export interface Loadout {
   skin: number
   trail: number
 }
+export type Mode =
+  | 'campaign'
+  | 'arcade'
+  | 'daily'
+  | 'practice'
+  | 'boss'
+  | 'rush'
+  | 'feathers'
+  | 'upgrades'
+  | 'weekly'
+  | 'lesson'
 export interface Checkpoint extends Loadout {
   wave: number
   score: number
@@ -191,4 +202,8 @@ export const guns = [1, 3, 6, 9, 12, 15]
 export const clockText = (t: number) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
 export function utcDay() {
   return Number(new Date().toISOString().slice(0, 10).replaceAll('-', ''))
+}
+
+export function dailyRule(day: number) {
+  return (['Normal', 'Double eggs', 'Permanent Ricochet', 'Blitz-only scoring'] as const)[day % 4]
 }

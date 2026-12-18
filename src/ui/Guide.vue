@@ -61,16 +61,16 @@ defineEmits<{ close: []; replay: [] }>()
       <button class="back" @click="$emit('replay')">Replay tutorial</button>
       <p><b>Steer</b>Move with arrows, WASD, mouse or touch. Change steering in Pause.</p>
       <p>
-        <b>Unleash Blitz</b>Reach 100% with kills and close calls. Press Space or tap Blitz to clear eggs and
-        boost your guns.
+        <b>Unleash Blitz</b>Skim an egg to charge Blitz and keep your combo alive. Press Space or tap Blitz to
+        clear eggs and boost your guns.
       </p>
       <p>
         <b>Swap guns</b>Tap the weapon badge or press Q to switch between Pulse and your latest special. Both
         share your power level.
       </p>
       <p>
-        <b>Take a break</b>Esc or P pauses. Save &amp; exit to restart this wave later. Lose all hearts and
-        the next run starts at wave 1. Earn a heart every 50,000 points.
+        <b>Take a break</b>Press Esc or P to pause. Save &amp; exit restarts the wave. Lose all hearts in
+        Campaign and retry the galaxy. Arcade restarts at wave 1. Earn a heart every 50,000 points.
       </p>
     </div>
     <Preview

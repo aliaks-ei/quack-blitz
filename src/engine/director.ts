@@ -105,7 +105,7 @@ function squad(m: Mission) {
     : flank
       ? 2 + Number(g >= 3)
       : Math.min(6, 4 + Math.floor(g / 3), Math.floor(m.span / 36))
-  if (!room(m, count)) return
+  if (!room(m, count + (m.opening && local === 2 && !m.sentCourier ? 3 : 0))) return
   m.squads = group
   const lead = group % 4 === 1 ? leaders[g] : leaders[(number + group) % (g + 1)]
   const partner: Kind =
@@ -192,7 +192,7 @@ export function shielded(m: Mission, e: Enemy) {
       a.y >= 27
   )
 }
-function fire(m: Mission, e: Enemy, angle: number, speed = 1) {
+function fire(m: Mission, e: Enemy, angle: number, speed = 1, pair = true) {
   const v = (0.245 + 0.15 * m.level.difficulty) * m.height * speed
   // Project each proposed shot to the pilot's row. Leave a reachable lane
   // even when a fan overlaps a warning, dive or earlier volley.
@@ -229,6 +229,11 @@ function fire(m: Mission, e: Enemy, angle: number, speed = 1) {
     near: false,
     odd: m.rand() < 0.045
   })
+  if (pair && m.rule === 'Double eggs' && !m.boss && m.eggs.length < 6 && m.eggs.at(-1)?.kind === 'egg') {
+    const second = angle + (hitX < m.width / 2 ? 0.34 : -0.34)
+    if (Math.abs(Math.tan(second) - Math.tan(angle)) * (row - e.y - e.h * 0.5) > 48)
+      fire(m, e, second, speed, false)
+  }
 }
 
 function route(m: Mission, gold: boolean) {
@@ -256,19 +261,34 @@ function encounters(m: Mission) {
   if (stage !== 'Flock' || m.age >= duration - 1) return
   const courier = m.pilot.day
     ? local === 2 || local === 5
-    : local === 4 || local === 11 || (local === 8 && m.pilot.couriers === 1 && m.hits === 0)
-  if (courier && !m.sentCourier && m.age >= 12 && room(m, 3)) {
+    : (m.opening ? local === 2 : local === 4) ||
+      local === 11 ||
+      (local === 8 && m.pilot.couriers === 1 && m.hits === 0)
+  if (courier && !m.sentCourier && m.age >= (m.opening && local === 2 ? 16 : 12) && room(m, 3)) {
     m.sentCourier = true
+    m.signal?.('courier_seen')
     const e = spawn(m, 'Courier', -0.4, 2)
     const options = weapons.filter((w) => w !== 'Pulse' && w !== m.pilot.weapon && w !== m.pilot.reserve)
     e.cargo = options[(m.pilot.wave + galaxy + m.pilot.day) % options.length]
+    if (m.opening && local === 2)
+      m.message(
+        e.cargo + ' courier',
+        2,
+        m.device === 'touch' ? 'Catch or pass · Tap gun to swap' : 'Catch or pass · Q to swap',
+        true
+      )
     for (const lane of [-0.16, 0.16]) {
       const escort = spawn(m, 'Armor', lane, 3, 1)
       escort.links = [e.id]
     }
     m.nextSpawn = 2
   }
-  if (!m.utilitySent && local % 3 === 2 && !m.sentCourier && m.age >= 18) {
+  if (
+    !m.utilitySent &&
+    (m.opening && local <= 4 ? local === 4 : local % 3 === 2) &&
+    !m.sentCourier &&
+    m.age >= 18
+  ) {
     m.utilitySent = true
     const prize = m.reward()
     m.drop(m.width / 2 + (m.p.x < m.width / 2 ? 0.23 : -0.23) * m.span, -20, prize)
@@ -279,6 +299,44 @@ export function direct(m: Mission, dt: number, elapsed = dt) {
   const boss = stage === 'Boss',
     time = m.age
   // The boss defeat slow-motion effect should not extend the next wave's entrance.
+  if (m.opening) {
+    if (m.pilot.wave === 1) {
+      if (
+        !m.caughtArrow &&
+        m.arrowOffers < 2 &&
+        time >= (m.arrowOffers ? 18 : 12) &&
+        ![...m.pending, ...m.drops].some((d) => d.type === 'Power Up')
+      )
+        m.drop(m.p.x, -12, 'Power Up', { source: 'training', recovery: true })
+    }
+    if (m.pilot.wave === 2 && !m.starter && time >= 9) {
+      m.starter = true
+      if (!m.blitz && m.pilot.charge < 100 && !m.spent) {
+        m.charge(100)
+        m.message('Starter boost', 1.3, 'Blitz ready', true)
+      }
+    }
+    if (m.pilot.wave === 3 && time >= 3 && time < 14) {
+      m.nextSpawn = 0.5
+      if (m.previewKing && !m.flybyFired) {
+        if (time < 10) m.message('King Quack', 0.2, 'Stay near the center', true)
+        else {
+          m.flybyFired = true
+          if (!m.enemies.length && !m.eggs.length && !m.beams.length)
+            for (const i of [-2, -1, 1, 2])
+              m.eggs.push({
+                x: m.width / 2 + i * m.span * 0.18,
+                y: 60,
+                vx: 0,
+                vy: m.height * 0.28,
+                angle: 0,
+                near: false,
+                odd: false
+              })
+        }
+      }
+    }
+  }
   const entrance = !m.squads && m.slow > 0 ? elapsed : dt
   // Freeze slows the ducks, but Golden Rush has a fixed wave clock.
   m.nextSpawn -= stage === 'Golden rush' ? elapsed : entrance

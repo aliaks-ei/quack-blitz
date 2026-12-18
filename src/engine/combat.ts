@@ -1,6 +1,16 @@
 import type { Mission } from './mission'
 import { clamp, colors, type Weapon } from './content'
-import { distance, lerp, sweep, compact, type Point, type Enemy, type Shot, type Beam } from './entities'
+import {
+  distance,
+  lerp,
+  sweep,
+  compact,
+  type Point,
+  type Enemy,
+  type Shot,
+  type Hazard,
+  type Beam
+} from './entities'
 import { shielded } from './director'
 import { guarded } from './finales'
 const { min, max, abs, hypot, sin, cos } = Math
@@ -14,7 +24,7 @@ export function fire(m: Mission) {
   // During a sustained beam the reload timer drives only the escorts.
   const sustained = weapon === 'Laser' && m.shots.some((s) => s.weapon === 'Laser')
   const rate = cadence[weapon] - (weapon === 'Pulse' ? max(0, tier - 4) * 0.016 : 0)
-  p.reload = rate * (m.blitz ? 0.63 : 1)
+  p.reload = rate * (m.blitz ? 0.63 : 1) * (m.lastStand && weapon !== 'Laser' ? 0.5 : 1)
   const bolt = (kind: Weapon, x: number, angle: number, delay = 0, helper = false) => {
     const radius = kind === 'Ricochet' ? 2 + tier * 0.55 : kind === 'Laser' ? 3 : 1.65
     const shot: Shot = {
@@ -61,7 +71,10 @@ export function fire(m: Mission) {
     m.hold = 0
     m.flare = 0.2
   }
-  if (m.wing) for (const d of [-22, 22]) bolt('Pulse', p.x + d, 0, 0, true)
+  if (m.wing && (!m.lastStand || m.tickId >= m.helperTick)) {
+    for (const d of [-22, 22]) bolt('Pulse', p.x + d, 0, 0, true)
+    m.helperTick = m.tickId + Math.ceil(rate * (m.blitz ? 0.63 : 1) * 60)
+  }
   if (sustained) return
   m.muzzle = 0.075
   m.fx(weapon === 'Laser' ? 'sight' : 'fire')
@@ -194,6 +207,30 @@ export function moveShot(m: Mission, s: Shot, dt: number) {
     if (s.delay! > 1e-8) return true
     s.delay = 0
   }
+  if (s.source === 'Feather') {
+    if (m.boss || m.victoryTime || m.defeatTime) return false
+    const target = m.enemies.find((e) => e.id === s.seek && m.hasTarget(e))
+    if (!target) return (s.life -= dt) > 0
+    const k = min(1, (dt * 320) / max(0.001, hypot(target.x - s.x, target.y - s.y)))
+    const end = lerp(s, target, k)
+    const hit = contacts(m, s, s, end)[0]
+    if (hit) {
+      const { e, at, armor } = hit
+      const count = m.featherHits.get(e.id) ?? 0
+      if (
+        e.kind === 'Duck' &&
+        count < 2 &&
+        strike(m, s, e, at, { x: end.x - s.x, y: end.y - s.y }, 1, armor)
+      ) {
+        m.featherHits.set(e.id, count + 1)
+        if (e.hp <= 0) m.featherKills++
+      }
+      return false
+    }
+    s.x = end.x
+    s.y = end.y
+    return (s.life -= dt) > 0
+  }
   const tier = s.tier ?? 1
   if (s.weapon === 'Laser') {
     if (m.pilot.weapon !== 'Laser' || !m.canFire || m.victoryTime) {
@@ -209,7 +246,8 @@ export function moveShot(m: Mission, s: Shot, dt: number) {
       m.flare = 0.2
     }
     const focused = m.pilot.ship === 0 && m.flare > 0
-    s.damage = ((power.Laser + 0.24 * (s.tier - 1)) * (focused ? 2 : 1)) / (m.blitz ? 0.63 : 1)
+    s.damage =
+      ((power.Laser + 0.24 * (s.tier - 1)) * (focused ? 2 : 1) * (m.lastStand ? 2 : 1)) / (m.blitz ? 0.63 : 1)
     laser(m, s, dt)
     return true
   }
@@ -280,7 +318,7 @@ const wingCenters = [
   [11, 2],
   [11, 3]
 ]
-function hull(m: Mission) {
+export function hull(m: Mission) {
   const [span, height] = wingCenters[m.pilot.ship]
   const c = cos(m.p.tilt),
     s = sin(m.p.tilt),
@@ -299,6 +337,28 @@ function hull(m: Mission) {
     }
   })
 }
+export function eggPass(parts: ReturnType<typeof hull>, from: Point, b: Hazard, wing = 3.6) {
+  let time = Infinity,
+    part = -1,
+    close = false,
+    rear = -Infinity
+  for (const [i, h] of parts.entries()) {
+    const radius = i ? wing + 4 : 10
+    const t = sweep(from, b, h.now, radius, radius, h.prev)
+    if (t < time) {
+      time = t
+      part = i
+    }
+    const envelope = h.radius + 13
+    close ||= sweep(from, b, h.now, envelope, envelope, h.prev) !== Infinity
+    rear = max(rear, max(h.prev.y, h.now.y) + radius)
+  }
+  const center = parts[0]
+  // Lateral separation alone can reverse before the trailing wing passes.
+  const clear = b.y > rear && b.y - from.y > max(0, center.now.y - center.prev.y)
+  return { time, part, close, clear }
+}
+
 export function beamX(b: Beam, y: number) {
   return b.x + (y - (b.y ?? 30)) * Math.tan(b.angle)
 }
@@ -345,39 +405,49 @@ export function incoming(m: Mission, dt: number) {
         : egg && !p.immune && m.haloReady && from.y <= prev.y && b.vy > 0
           ? 19
           : 10
-    let t = sweep(from, b, p, radius, radius, prev)
-    if (radius === 10)
-      for (const wing of parts) {
-        if (wing.radius < 5) t = min(t, sweep(from, b, wing.now, wing.radius + 4, wing.radius + 4, wing.prev))
-      }
+    const pass = eggPass(parts, from, b, egg && !m.pilot.ship ? m.eggWing : 3.6)
+    const t = radius === 10 ? pass.time : sweep(from, b, p, radius, radius, prev)
+    if (
+      !egg ||
+      t !== Infinity ||
+      m.defeatTime ||
+      m.victoryTime ||
+      ((p.immune || m.blink) && (pass.close || b.pass))
+    )
+      b.pass = 'void'
     if (t !== Infinity && !(egg && m.blink)) {
+      if (egg) m.passTrace?.(b.id!, 'contact', pass.part)
       const at = lerp(from, b, t)
-      m.damage(b.kind ?? 'egg', at, b.id!, { x: b.vx, y: b.vy })
+      m.damage(b.kind ?? 'egg', at, b.id!, { x: b.vx, y: b.vy }, pass.part)
       m.end(b, 'absorbed')
       return false
     }
-    if (
-      egg &&
-      !b.near &&
-      b.y > p.y + 3 &&
-      parts.some((part) => distance(b, part.now) < (part.radius + 13) ** 2) &&
-      !p.immune &&
-      !m.blink &&
-      !m.defeatTime &&
-      !m.victoryTime
-    ) {
+    if (!b.near && !b.pass && pass.close) {
+      b.pass = 'candidate'
+      m.passTrace?.(b.id!, 'candidate', pass.part)
+    }
+    if (b.pass === 'candidate' && pass.close) {
+      for (const h of parts) {
+        const dx = from.x - h.prev.x,
+          dy = from.y - h.prev.y
+        const vx = b.x - h.now.x - dx,
+          vy = b.y - h.now.y - dy
+        const t = clamp(-(dx * vx + dy * vy) / (vx * vx + vy * vy || 1), 0, 1)
+        const d = (dx + t * vx) ** 2 + (dy + t * vy) ** 2
+        if (!b.closest || d < b.closest.d) b.closest = { ...lerp(from, b, t), d }
+      }
+    }
+    if (!b.near && b.pass === 'candidate' && pass.clear) {
+      b.pass = undefined
+      m.passTrace?.(b.id!, 'reward', pass.part)
       b.near = true
       m.pilot.near++
+      m.signal?.('first_skim')
       m.award(125)
-      m.charge(8)
-      if (m.pilot.ship === 3 && !m.blitz && ++m.sparks === 3) {
-        m.sparks = 0
-        m.charge(25)
-        m.flare = 0.3
-        m.popup(p, '+25 Blitz', colors.Pulse)
-      } else m.popup(p, 'Close!', '#70ffff')
+      m.skim(b.closest ?? b)
     }
     if (b.x > -16 && b.x < m.width + 16 && b.y < m.height + 16) return true
+    b.pass = 'void'
     m.end(b, 'escaped')
     return false
   })

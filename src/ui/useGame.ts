@@ -11,10 +11,21 @@ import {
   toRefs,
   type Ref
 } from 'vue'
+import { competition, available } from '../weekly'
+import { ghosts, clearGhost } from '../ghost'
+import { observe } from '../events'
 import { runtime } from '../runtime'
 import { type Mission } from '../engine/mission'
-import { fresh, utcDay, perGalaxy, type Checkpoint } from '../engine/content'
-import { load, save, readCareer, type SaveData, type Profile } from '../engine/profile'
+import { guns, fresh, utcDay, perGalaxy, type Checkpoint } from '../engine/content'
+import {
+  saveCampaign,
+  validCareer,
+  load,
+  save,
+  readCareer,
+  type SaveData,
+  type Profile
+} from '../engine/profile'
 import { sound, unlock as unlockAudio, setMuted } from '../audio'
 import { menu, battleTrack, createPlayer } from '../music'
 
@@ -26,7 +37,11 @@ function volume(key: string, fallback: number) {
 export type Screen =
   | 'home'
   | 'play'
+  | 'countdown'
+  | 'weekly'
+  | 'upgrade'
   | 'pause'
+  | 'replace'
   | 'leave'
   | 'settings'
   | 'saves'
@@ -40,12 +55,32 @@ function progress({ ship, skin, trail, ...career }: Profile) {
 }
 
 export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
-  const latestCareer = () => load('career.v3') ?? load('career')
+  const storageOk = ref(true)
+  let readable = true
+  function latestCareer() {
+    // A denied read is different from a key another tab removed.
+    readable = true
+    for (const key of ['career.v4', 'career.v3', 'career']) {
+      const raw = load(key, () => {
+        readable = false
+      })
+      if (!readable) {
+        storageOk.value = false
+        return null
+      }
+      if (raw !== null) return raw
+    }
+    return null
+  }
   let snapshot = latestCareer()
   const { profile, settings } = reactive(readCareer(snapshot))
   const { modern, audio, soundtrack, reduced } = toRefs(settings)
   const steering = ref<'auto' | 'keyboard' | 'mouse'>('auto')
-  const practice = ref<number | null>(null)
+
+  let attempt: ReturnType<typeof observe> | undefined
+  let finishGhost: (() => void) | undefined
+  let resultAt = 0
+  let retrying = false
   let suspended: Mission | null = null
   let replay = false
   let savedWin: Mission | null = null
@@ -100,7 +135,6 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   )
   watch(musicVolume, (level) => player.value?.(track.value, level))
   const notice = ref('')
-  const storageOk = ref(true)
   const full = ref(false)
   const fullscreen = !!document.fullscreenEnabled
   let previous: Screen = 'home'
@@ -119,21 +153,31 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   // of use so an old run can never resume over a different checkpoint.
   function synchronize() {
     const latest = latestCareer()
-    if (latest === snapshot) return false
+    if (!readable || latest === snapshot) return false
     const incoming = readCareer(latest)
     const changed = progress(incoming.profile) !== progress(readCareer(snapshot).profile)
     snapshot = latest
     storageOk.value = true
     apply(incoming)
-    if (changed && (game.value || screen.value === 'hangar' || screen.value === 'saves')) {
+    if (!changed && game.value?.mode === 'campaign' && settings.speed < 100) game.value.assisted = true
+    if (
+      changed &&
+      (game.value || screen.value === 'hangar' || screen.value === 'replace' || screen.value === 'saves')
+    ) {
       home()
       notice.value = 'Progress changed in another tab. The latest save is loaded.'
     }
     return changed
   }
   function persist(data: SaveData = { profile, settings }) {
+    if (!readable) return false
     const next = JSON.stringify({ ...data.profile, settings: data.settings })
-    storageOk.value = save('career.v3', next)
+    if (!validCareer(next) || (data.profile === profile && snapshot !== null && !validCareer(snapshot))) {
+      storageOk.value = false
+      notice.value = 'Save unreadable. Export or import a backup before replacing it.'
+      return false
+    }
+    storageOk.value = save('career.v4', next)
     if (storageOk.value) snapshot = next
     return storageOk.value
   }
@@ -152,7 +196,18 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   }
   function remember(m: Mission, won = false) {
     if (synchronize()) return false
-    if (m.lesson || m.practice || savedWin === m) return true
+    if (m.lesson || savedWin === m) return true
+    if (m.boss && (m.mode === 'campaign' || m.mode === 'arcade')) profile.encountered |= 1 << m.level.galaxy
+    if (m.mode === 'arcade') {
+      profile.arcadeBest = Math.max(profile.arcadeBest, m.pilot.score)
+      profile.arcadeWave = Math.max(profile.arcadeWave, m.pilot.wave)
+      if (m.pilot.wave > 12) profile.arcadeMedals |= 1
+      if (m.pilot.wave >= 49) profile.arcadeMedals |= 2
+      if (won || m.finale) profile.arcadeMedals |= 4
+      persist()
+      return true
+    }
+    if (!m.career) return true
     if (m.finale || won) {
       savedWin = m
       won = true
@@ -172,24 +227,37 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     }
     baseline = { ...a }
     if (a.day) {
-      if (profile.dailyDate !== a.day) profile.dailyScore = 0
-      profile.dailyDate = a.day
-      profile.dailyScore = Math.max(profile.dailyScore, a.score)
+      if (profile.dailyDate <= a.day) {
+        if (profile.dailyDate !== a.day) profile.dailyScore = 0
+        profile.dailyDate = a.day
+        profile.dailyScore = Math.max(profile.dailyScore, a.score)
+      }
       if (won) profile.dailyWon = true
     } else {
-      profile.best = Math.max(profile.best, a.score)
-      profile.highest = Math.max(profile.highest, a.wave - (won ? 0 : 1))
-      profile.unlocked = Math.max(profile.unlocked, m.level.galaxy)
-      profile.checkpoint = won || m.defeatTime || !a.lives ? null : { ...m.checkpoint }
+      saveCampaign(profile, m, won)
     }
     persist()
     return true
   }
+  const count = ref(0)
+  let timer = 0
+  function resume() {
+    if (screen.value !== 'pause' || document.hidden) return
+    show('countdown')
+    count.value = 3
+    timer = window.setInterval(() => {
+      if (document.hidden) return pause()
+      if (!--count.value) show('play')
+    }, 400)
+  }
   function show(next: Screen) {
+    clearInterval(timer)
+    shareText.value = ''
     screen.value = next
     host.reset()
     notice.value = ''
-    if (next === 'leave') nextTick(() => document.getElementById('cancel-exit')?.focus())
+    if (next === 'leave' || next === 'replace')
+      nextTick(() => document.getElementById('cancel-exit')?.focus())
     else if (next === 'play') (document.activeElement as HTMLElement)?.blur()
     else if (next !== 'home')
       nextTick(() => document.querySelector<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true }))
@@ -219,25 +287,38 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
   }
   function refresh(m: Mission) {
     game.value = m
-    if (m.lesson === 6 && m.lessonTime > 0.75) return finishLesson()
-    if (!m.practice && !m.lesson && m.pilot.gun === 15) profile.maxGun = true
+    if (m.choosing) return show('upgrade')
+    if (m.lesson === 7 && m.lessonTime > 1.5) return finishLesson()
+    if (m.career && !m.lesson && m.pilot.gun === 15) profile.maxGun = true
     triggerRef(game)
-    if (m.state !== 'flying' && remember(m, m.state === 'won')) show(m.state)
+    if (m.state !== 'flying' && remember(m, m.state === 'won')) {
+      resultAt = performance.now()
+      if (m.mode === 'weekly' && m.recording) void weekly.submit(m.recording.finish())
+      finishGhost?.()
+      finishGhost = undefined
+      attempt?.end(m.state)
+      show(m.state)
+      if (m.state === 'dead') nextTick(() => document.getElementById('retry')?.focus())
+    }
   }
   function tutorial(manual = true) {
     replay = manual
     suspended = game.value
     if (suspended) steering.value = host.steering
-    host.launch(fresh(profile), false, true)
+    host.launch(fresh(profile), 'lesson')
     show('play')
   }
   function finishLesson() {
+    const lesson = game.value!
+    observe(lesson, 'lesson').emit('lesson_end', {
+      step: lesson.lesson,
+      replay,
+      completed: lesson.lesson === 7
+    })
     taught = true
     save('trained', '1')
     if (!replay) {
-      const mode = host.steering
-      launch()
-      host.steer(mode)
+      host.takeoff(launch)
     } else if (suspended) {
       const run = suspended
       suspended = null
@@ -246,36 +327,116 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
       show('pause')
     } else home()
   }
-  function launch(checkpoint?: Checkpoint, galaxy = 0, daily = false, training = false) {
+  const weekly = reactive(
+    competition((week) => {
+      if (screen.value === 'weekly') launch(week.start.start, 'weekly', 0, week.start.seed)
+    })
+  )
+  function launch(checkpoint?: Checkpoint, mode: Mission['mode'] = 'campaign', galaxy = 0, seed = 0) {
+    const daily = mode === 'daily'
     if (synchronize()) return
     unlock()
-    practice.value = training ? galaxy : null
+
     savedWin = null
-    if (!checkpoint && !daily && !training && !taught) return tutorial(false)
+    if (!checkpoint && mode === 'campaign' && !taught) return tutorial(false)
     const { ship, skin, trail } = profile
     const start = checkpoint
       ? { ...checkpoint, ship, skin, trail }
       : fresh({ ship, skin, trail }, galaxy * perGalaxy + 1, daily ? utcDay() : 0)
     if (daily) start.ship = 0
+    const prior = game.value
+    const list =
+      retrying && prior?.mode === 'rush'
+        ? prior.rush
+        : Array.from({ length: 10 }, (_, i) => (i + 1) * 12).filter((_, i) => profile.encountered & (1 << i))
+    if (mode === 'rush') {
+      if (!list.length) return
+      start.wave = list[0]
+      start.gun = guns[2]
+    }
+    if (mode === 'boss') {
+      if (!(profile.encountered & (1 << galaxy))) return
+      start.wave = (galaxy + 1) * 12
+      start.gun = guns[2]
+    }
     baseline = { ...start }
-    host.launch(start, training)
+    const first =
+      !checkpoint &&
+      mode === 'campaign' &&
+      !load('started') &&
+      !profile.kills &&
+      !profile.highest &&
+      !profile.checkpoint
+    if (mode === 'campaign') {
+      save('started', '1')
+      if (!checkpoint) {
+        profile.anchor = null
+        profile.legacyAnchor = false
+        profile.assisted = false
+      }
+    }
+    if (mode === 'weekly' && checkpoint) Object.assign(start, checkpoint)
+    host.launch(start, mode, mode === 'campaign' && !!checkpoint && profile.spent, seed)
+    const m = game.value!
+    if (mode === 'rush') {
+      m.rush = list
+      m.message(m.level.foe, 1.5, 'Boss 1 of ' + list.length)
+    }
+    finishGhost = ['daily', 'arcade', 'weekly'].includes(mode) ? ghosts(m) : undefined
+    m.assisted = mode === 'campaign' && (profile.assisted || settings.speed < 100)
+    m.priorBest =
+      mode === 'campaign'
+        ? m.assisted
+          ? profile.assistedBest
+          : profile.best
+        : mode === 'daily' && start.day === profile.dailyDate
+          ? profile.dailyScore
+          : mode === 'arcade'
+            ? profile.arcadeBest
+            : 0
+    attempt = observe(m, mode, first, m.assisted)
+    if (retrying && prior)
+      attempt.emit('retry', {
+        priorMode: prior.mode,
+        priorWave: prior.pilot.wave,
+        type: mode,
+        quick: performance.now() - resultAt <= 10000
+      })
+    attempt.emit('run_start', {
+      entry: retrying ? (mode === 'campaign' ? 'galaxy retry' : 'retry') : checkpoint ? 'continue' : 'fresh'
+    })
+    m.signal?.('wave_enter')
     if (!remember(game.value!)) return
     show('play')
     sound('go')
   }
   function retry() {
-    const c = game.value!.checkpoint
-    if (c.day) launch(undefined, 0, true)
-    else if (practice.value !== null) launch(undefined, practice.value, false, true)
-    else launch()
+    retrying = true
+    const m = game.value!
+    if (m.mode === 'weekly') {
+      retrying = false
+      home()
+      show('weekly')
+      void weekly.load()
+      return
+    }
+    launch(
+      m.mode === 'campaign' ? (profile.checkpoint ?? undefined) : undefined,
+      m.mode,
+      m.practice ? m.level.galaxy : 0
+    )
+    retrying = false
   }
   function pause() {
+    if (screen.value === 'countdown') return show('pause')
     if (screen.value !== 'play') return
     if (game.value?.finale || game.value?.defeatTime || game.value?.lesson) return
     steering.value = host.steering
     if (remember(game.value!)) show('pause')
   }
   function home() {
+    if (screen.value === 'leave') attempt?.end(game.value?.mode !== 'campaign' ? 'abandon' : 'save')
+    attempt = undefined
     suspended = savedWin = null
     game.value = null
     baseline = null
@@ -323,9 +484,32 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     if (document.fullscreenElement) await document.exitFullscreen()
     else await document.documentElement.requestFullscreen()
   }
+  const updateReady = ref(false)
+  const today = ref(utcDay())
+  const dayTimer = window.setInterval(() => (today.value = utcDay()), 1000)
+  const shareText = ref('')
+  async function share() {
+    const m = game.value!
+    const date = String(m.pilot.day)
+    const text = [
+      'Quackvasion',
+      'Daily ' + date.slice(0, 4) + '-' + date.slice(4, 6) + '-' + date.slice(6),
+      m.rule,
+      'Wave ' + m.pilot.wave + '/6',
+      m.pilot.score.toLocaleString(),
+      'https://quackvasion.win/'
+    ].join(' · ')
+    try {
+      if (navigator.share) return await navigator.share({ text })
+    } catch (error) {
+      if ((error as Error).name === 'AbortError') return
+    }
+    shareText.value = text
+  }
   const ctrl = new AbortController()
   onMounted(() => {
     host = runtime(canvas.value!, {
+      speed: () => settings.speed,
       active: () => screen.value === 'play',
       homeVisible: () => screen.value === 'home',
       loadout: () => profile,
@@ -343,12 +527,19 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     window.addEventListener(
       'storage',
       (event) => {
-        if (event.key === null || event.key === 'quackblitz.career' || event.key === 'quackblitz.career.v3')
+        if (
+          event.key === null ||
+          event.key === 'quackblitz.career' ||
+          event.key === 'quackblitz.career.v3' ||
+          event.key === 'quackblitz.career.v4'
+        )
           synchronize()
       },
       events
     )
+    window.addEventListener('game-update', () => (updateReady.value = true), events)
     const visibility = () => {
+      today.value = utcDay()
       visible.value = !document.hidden
     }
     document.addEventListener('visibilitychange', visibility, events)
@@ -379,7 +570,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
         unlock()
         if (screen.value === 'play' && game.value?.finale && ['Escape', 'Space', 'Enter'].includes(e.code)) {
           e.preventDefault()
-          game.value.state = 'won'
+          game.value.skipEnding()
           refresh(game.value)
           return
         }
@@ -387,21 +578,24 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
         if (e.code === 'KeyQ' && screen.value === 'play') game.value?.swapWeapon()
         if (e.code === 'KeyM') toggleAudio()
         if (e.code === 'Escape' || e.code === 'KeyP') {
-          if (screen.value === 'play') pause()
-          else if (screen.value === 'pause') show('play')
+          e.preventDefault()
+          if (screen.value === 'play' || screen.value === 'countdown') pause()
+          else if (screen.value === 'pause') resume()
           else if (screen.value === 'leave') show('pause')
+          else if (screen.value === 'replace') show('hangar')
           else if (['settings', 'saves', 'help', 'hangar'].includes(screen.value)) back()
           else if (screen.value !== 'home') home()
         }
         if (
           (e.code === 'Enter' || e.code === 'Space') &&
           !(e.target instanceof HTMLButtonElement) &&
+          !(e.target instanceof HTMLTextAreaElement) &&
           !(e.target instanceof HTMLSelectElement)
         ) {
           e.preventDefault()
           if (screen.value === 'home') launch(profile.checkpoint ?? undefined)
-          else if (screen.value === 'play' && !game.value!.lesson) game.value!.activate()
-          else if (screen.value === 'pause') show('play')
+          else if (screen.value === 'play') game.value!.activate()
+          else if (screen.value === 'pause') resume()
           else if (screen.value === 'dead') retry()
           else if (screen.value === 'won') home()
         }
@@ -410,11 +604,42 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     )
   })
   onUnmounted(() => {
+    clearInterval(timer)
+    clearInterval(dayTimer)
     ctrl.abort()
     player.value?.(null, 0)
     host.destroy()
   })
   return {
+    choose(index: number) {
+      if (screen.value !== 'upgrade') return
+      game.value!.choose(index)
+      if (!game.value!.choosing) show('play')
+    },
+    weekly,
+    available,
+    openWeekly() {
+      show('weekly')
+      void weekly.load()
+    },
+    toggleGhost() {
+      if (game.value) {
+        game.value.hideGhost = !game.value.hideGhost
+        triggerRef(game)
+      }
+    },
+    clearGhost() {
+      if (clearGhost() && game.value) {
+        game.value.trackGhost = undefined
+        triggerRef(game)
+      }
+    },
+    updateReady,
+    share,
+    shareText,
+    today,
+    count,
+    resume,
     tutorial,
     finishLesson,
     steering,
@@ -424,7 +649,7 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     },
     skipVictory() {
       if (game.value?.finale) {
-        game.value.state = 'won'
+        game.value.skipEnding()
         refresh(game.value)
       }
     },
@@ -456,6 +681,16 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     setVolume,
     musicVolume,
     effectsVolume,
+    speed(value: number) {
+      if (synchronize()) return
+      settings.speed = value
+      const m = game.value
+      if (m?.mode === 'campaign' && value < 100 && !m.assisted) {
+        m.assisted = profile.assisted = true
+        m.priorBest = profile.assistedBest
+      }
+      persist()
+    },
     toggleMotion,
     toggleFull
   }

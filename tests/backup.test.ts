@@ -26,13 +26,15 @@ function fixture() {
     charge: 59.9,
     time: 1840.56
   }
-  return { profile, settings: { modern: false, audio: false, soundtrack: true, reduced: true } }
+  profile.anchor = { ...profile.checkpoint, wave: 61 }
+  return { profile, settings: { speed: 100, modern: false, audio: false, soundtrack: true, reduced: true } }
 }
 
 test('full and empty campaigns round trip with their records, settings and fractional charge', () => {
   const data = fixture()
   for (const checkpoint of [data.profile.checkpoint, null]) {
     data.profile.checkpoint = checkpoint
+    if (!checkpoint) data.profile.anchor = null
     const file = encodeBackup(data)
     assert.ok(file.length < maxBackupBytes)
     assert.deepEqual(decodeBackup(file), data)
@@ -52,8 +54,8 @@ test('invalid input, foreign formats, future versions and malformed fields are r
     assert.throws(() => decodeBackup(bad))
   }
   const badFields = {
-    '': { version: 2, extra: true },
-    settings: { audio: 'false', reduced: null, soundtrack: 1, modern: undefined },
+    '': { version: 3, extra: true },
+    settings: { speed: 80, audio: 'false', reduced: null, soundtrack: 1, modern: undefined },
     profile: {
       version: 1,
       best: -1,
@@ -63,7 +65,7 @@ test('invalid input, foreign formats, future versions and malformed fields are r
       highest: 121,
       ship: 9,
       skin: -1,
-      trail: 4,
+      trail: 5,
       checkpoint: {},
       bosses: null,
       maxGun: 1,
@@ -117,6 +119,13 @@ test('loads existing v2 saves and preferences, and replacing a save can lower th
 test('pre-mastery backups gain only default counters', () => {
   const data = fixture()
   const file = JSON.parse(encodeBackup(data))
+  file.version = 1
+  for (const key of 'anchor legacyAnchor legacyBest arcadeBest arcadeWave arcadeMedals encountered assisted assistedBest spent anchorSpent'.split(
+    ' '
+  ))
+    delete file.profile[key]
+  data.profile.anchor = { ...data.profile.checkpoint! }
+  Object.assign(data.profile, { legacyAnchor: true, legacyBest: data.profile.best, best: 0, encountered: 31 })
   file.profile.version = 2
   delete file.profile.checkpoint.magnetUsed
   file.profile.checkpoint.food = 4
@@ -134,6 +143,11 @@ test('v2 imports validate legacy gun and food before migration', () => {
     ['Plasma', 'Tesla']
   ]) {
     const file = JSON.parse(encodeBackup(fixture()))
+    file.version = 1
+    for (const key of 'anchor legacyAnchor legacyBest arcadeBest arcadeWave arcadeMedals encountered assisted assistedBest spent anchorSpent'.split(
+      ' '
+    ))
+      delete file.profile[key]
     file.profile.version = 2
     const c = file.profile.checkpoint
     delete c.magnetUsed
@@ -150,4 +164,46 @@ test('v2 imports validate legacy gun and food before migration', () => {
     c.weapon = 'Ricochet'
     assert.throws(() => decodeBackup(JSON.stringify(file)))
   }
+})
+
+test('v3 reserve and legacy mid-galaxy retry migrate exactly, future keys rejected', () => {
+  const old = {
+    version: 3,
+    medals: 1,
+    ship: 0,
+    skin: 0,
+    trail: 1,
+    best: 4500,
+    unlocked: 1,
+    kills: 10,
+    near: 1,
+    perfect: 1,
+    seconds: 60,
+    highest: 16,
+    bosses: 1,
+    maxGun: false,
+    dailyDate: 0,
+    dailyScore: 0,
+    dailyWon: false,
+    checkpoint: { ...fresh({ ship: 0, skin: 0, trail: 1 }, 17), reserve: 'Laser', score: 4200 }
+  }
+  const file = {
+    version: 1,
+    format: 'quack-blitz',
+    profile: old,
+    settings: { audio: true, soundtrack: false, reduced: true, modern: true }
+  }
+  const migrated = decodeBackup(JSON.stringify(file))
+  assert.equal(migrated.settings.speed, 100)
+  assert.deepEqual(migrated.profile.anchor, old.checkpoint)
+  assert.equal(migrated.profile.legacyBest, 4500)
+  assert.equal(migrated.profile.arcadeBest, 0)
+  assert.equal(migrated.profile.legacyAnchor, true)
+  assert.throws(() => decodeBackup(JSON.stringify({ ...file, profile: { ...old, extra: true } })))
+  assert.equal(
+    decodeBackup(JSON.stringify({ ...file, profile: { ...old, checkpoint: null } })).profile.anchor,
+    null
+  )
+  migrated.profile.anchor!.wave = 25
+  assert.throws(() => decodeBackup(encodeBackup(migrated)))
 })

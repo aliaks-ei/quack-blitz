@@ -651,6 +651,15 @@ export function createRenderer(canvas, invalidate = () => {}) {
     if (m.finale) return victory(m, reduced)
     ctx.save()
     if (m.shake && !reduced) ctx.translate(sin(t * 90) * m.shake * 3, cos(t * 122) * m.shake * 3)
+    const route=m.trackGhost, idx=m.tickId*3
+    if(route&&!m.hideGhost&&idx>0&&idx<route.length){
+      ctx.save()
+      ctx.globalAlpha=.25
+      place(route[idx],route[idx+1],1,route[idx+2],()=>{
+        if(!art.ship(a.ship,a.skin,0,0,33,0))g.drawShip(0,0,1,t,0,false)
+      })
+      ctx.restore()
+    }
     warnings(m, t)
     for (const b of m.echoes.length ? [...m.beams, ...m.echoes] : m.beams) {
       ctx.save()
@@ -696,10 +705,18 @@ export function createRenderer(canvas, invalidate = () => {}) {
       else label('!', b.x, 38, '#ff907a')
       ctx.restore()
     }
+    if(m.previewKing)art.boss(0,m.width/2,55-100*Math.max(0,1-Math.min(m.age-8,14-m.age)),Math.min(96,m.span*.32))
     for (const shot of m.shots) {
       if (shot.delay > 0) continue
       const s = sample(shot, fraction),
         c = shot.source === 'Halo' ? ice : colors[s.weapon]
+      if(shot.source==='Feather'){
+        ctx.globalAlpha=min(1,shot.life*6)
+        stroke(s.x-3,s.y+4,s.x+3,s.y-4,gold,2)
+        stroke(s.x,s.y,s.x-2,s.y-3,white,1)
+        ctx.globalAlpha=1
+        continue
+      }
       if (s.weapon === 'Laser') {
         const width = a.ship === 0 && m.flare ? 9 : 6
         stroke(s.x, s.y, s.x, s.beam ?? 0, c, s.charging ? 0.68 : width)
@@ -789,6 +806,10 @@ export function createRenderer(canvas, invalidate = () => {}) {
         stroke(x + dx * 0.78, y + dy * 0.78, x + dx, y + dy, i % 2 ? gold : white, 1.2)
       }
       ctx.restore()
+    }
+    if(!reduced && m.streak && m.tickId-m.streak.tick<11){
+      const {x,y,tick}=m.streak
+      stroke(x,y,x,y+12-(m.tickId-tick),'#70ffff',2)
     }
     if (!m.defeatTime) craft(m, t, ship, reduced)
     for (const i of m.impacts) if (!i.target && i.kind !== 'wall') impact(i, reduced)

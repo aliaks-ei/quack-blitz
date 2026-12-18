@@ -84,6 +84,9 @@ export async function checkBackups(page, click, btn, career, snap, phone, menuLo
   // below stays in the current shape, including one-heart continues.
   Object.assign(other.profile.checkpoint, { lives: 1, magnetUsed: false })
   const legacy = structuredClone(other)
+  legacy.version=1
+  for(const key of 'anchor legacyAnchor legacyBest arcadeBest arcadeWave arcadeMedals encountered assisted assistedBest spent anchorSpent'.split(' '))delete legacy.profile[key]
+  Object.assign(other.profile,{anchor:{...other.profile.checkpoint},legacyAnchor:true,legacyBest:other.profile.best,best:0,encountered:7})
   legacy.profile.version = 2
   delete legacy.profile.checkpoint.magnetUsed
   Object.assign(legacy.profile.checkpoint, { food: 4, weapon: 'Plasma' })
@@ -153,7 +156,7 @@ export async function checkBackups(page, click, btn, career, snap, phone, menuLo
 
 export async function checkTabs(page, click, btn, career, url) {
   // Start with two idle tabs and no checkpoint, just like the original failure.
-  await page.evaluate(() => localStorage.removeItem('quackblitz.career.v3'))
+  await page.evaluate(() => localStorage.removeItem('quackblitz.career.v4'))
   await page.reload()
   await btn('Play').waitFor()
   const other = await page.context().newPage()
@@ -194,7 +197,7 @@ export async function checkTabs(page, click, btn, career, url) {
   const latest = await career()
   latest.kills += 10
   await page.evaluate((next) => {
-    localStorage.setItem('quackblitz.career.v3', JSON.stringify(next))
+    localStorage.setItem('quackblitz.career.v4', JSON.stringify(next))
     window.dispatchEvent(new Event('pagehide'))
   }, latest)
   await btn('Continue').waitFor()

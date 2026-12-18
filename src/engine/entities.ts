@@ -45,6 +45,7 @@ export interface Enemy extends Point, Entity {
   spawnY: number
 }
 export interface Shot extends Point, Entity {
+  seek?: number
   offset?: number
   charging?: boolean
   tier?: number
@@ -70,6 +71,8 @@ export interface Hazard extends Point, Entity {
   vy: number
   angle: number
   near: boolean
+  closest?: Point & { d: number }
+  pass?: 'candidate' | 'void'
   bounce?: boolean
   odd: boolean
 }

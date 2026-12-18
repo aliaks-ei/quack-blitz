@@ -5,7 +5,7 @@ import { decodeBackup, encodeBackup, maxBackupBytes, type SaveData } from '../en
 const props = defineProps<
   SaveData & { paused: boolean; storageOk: boolean; restore: (data: SaveData) => boolean }
 >()
-const emit = defineEmits<{ back: [] }>()
+const emit = defineEmits<{ back: []; clear: [] }>()
 const fileInput = ref<HTMLInputElement>()
 const importButton = ref<HTMLButtonElement>()
 const cancelButton = ref<HTMLButtonElement>()
@@ -97,6 +97,7 @@ function confirm() {
         aria-label="Choose a save file"
         @change="preview"
       />
+      <button class="back" @click="emit('clear')">Clear local ghosts</button>
       <p v-if="error" class="save-error" role="alert">{{ error }}</p>
       <p v-else role="status">
         {{
