@@ -385,6 +385,22 @@ svg {
   accent-color: var(--mint);
   cursor: pointer;
 }
+.settings .options {
+  margin-block: 0.18rem;
+}
+.panel .graphics-speed {
+  margin-top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.graphics-speed label {
+  font-size: .75rem;
+  text-transform: none;
+}
+.graphics-speed select {
+  min-height: 44px;
+}
 .switch i {
   display: flex;
   width: 2.32rem;
@@ -1444,10 +1460,10 @@ footer .swap {
   pointer-events: auto;
   min-height: 44px;
   padding: 0.4em;
-  margin-left: .3em;
+  margin-left: 0.3em;
   background: #312966;
   border: 1px solid #9683fa;
-  border-radius: .65em;
+  border-radius: 0.65em;
 }
 .skip-ending {
   right: 4%;
@@ -1463,7 +1479,9 @@ footer .weapon-level {
   transition: text-shadow 220ms ease;
 }
 footer .weapon-level.upgraded {
-  text-shadow: 0 0 .45rem currentColor, 0 0 .12rem currentColor;
+  text-shadow:
+    0 0 0.45rem currentColor,
+    0 0 0.12rem currentColor;
   transition-duration: 80ms;
 }
 .hp i {
@@ -1531,5 +1549,173 @@ footer .weapon-level.upgraded {
   }
   .pause .links svg {
     display: none;
+  }
+}
+
+.countdown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: clamp(24px, 6vh, 60px);
+  font-weight: 900;
+  background: #09092966;
+  font-variant-numeric: tabular-nums;
+}
+button[aria-label='Pause'],
+.blitz {
+  min-width: 44px;
+  min-height: 44px;
+}
+.hud {
+  top: env(safe-area-inset-top);
+}
+@media (max-aspect-ratio: 4/3), (max-width: 850px) {
+  main {
+    --strip: calc(env(safe-area-inset-top) + max(44px, 2.85rem));
+  }
+  .effects {
+    top: var(--strip);
+    height: 1.4rem;
+    flex-wrap: nowrap;
+  }
+  .effects.crowded span {
+    font-size: clamp(9px, 2.7vw, 13px);
+    padding: 0.08rem;
+  }
+  .announcement:not(.entrance),
+  .seal-count {
+    top: calc(var(--strip) + 1.45rem);
+    font-size: clamp(12px, 2vh, 18px);
+    line-height: 1.15;
+    pointer-events: none;
+  }
+  .announcement:not(.entrance) span {
+    display: inline;
+    margin-left: 0.4em;
+    font-size: 0.86em;
+  }
+}
+.coach .training-blitz {
+  position: static;
+  background: #ffdf54;
+  color: #161332;
+  margin: 0;
+}
+.daily-link {
+  display: grid;
+  background: #171340ed;
+  color: white;
+  border-radius: 0.8rem;
+  min-height: 44px;
+  padding: 0.3rem 1rem;
+  font-size: max(13px, 0.8rem);
+}
+
+.menu {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  top: 54%;
+}
+.menu .links {
+  margin-top: 0;
+}
+.menu small {
+  font-size: clamp(11px, 0.66rem, 16px);
+}
+.quick.small {
+  top: calc(0.18rem + env(safe-area-inset-top));
+  right: max(0.42rem, env(safe-area-inset-right));
+}
+@media (max-height: 460px) {
+  .menu {
+    top: auto;
+    bottom: 2%;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+  }
+  .menu .links {
+    grid-column: 1/-1;
+  }
+  .menu > small {
+    position: absolute;
+    bottom: 100%;
+    background: #100d37;
+  }
+}
+
+.competition canvas {
+  margin: auto;
+  width: min(100vw, 160vh);
+  height: min(100vh, 62.5vw);
+  outline: 1px solid var(--border);
+}
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.blitz.skim {
+  outline: 2px solid #70ffff;
+}
+@media (max-width: 520px) {
+  .wave {
+    max-width: 42vw;
+    font-size: min(3.35vw, 0.94rem);
+  }
+  .wave small {
+    line-height: 1;
+    font-size: min(2.9vw, 0.66rem);
+  }
+  .score {
+    max-width: 27vw;
+  }
+  .hearts small {
+    display: none;
+  }
+  .quick.small {
+    gap: 0.15rem;
+  }
+  .quick.small button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .hud {
+    height: max(44px, 2.85rem);
+  }
+}
+
+.coach meter {
+  width: 80%;
+  margin: auto;
+  accent-color: var(--aqua);
+}
+@media (max-width: 420px) {
+  .practice-prefix {
+    display: none;
+  }
+  .effects {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom) + max(44px, 3rem));
+    height: 1rem;
+  }
+  .effects span {
+    padding: 0.05rem 0.16rem;
+    font-size: clamp(10px, 2.9vw, 13px);
+  }
+  .announcement:not(.entrance),
+  .seal-count {
+    top: calc(var(--strip) + 0.35rem);
+  }
+}
+@media (max-height: 460px) {
+  .menu {
+    bottom: 7%;
+    gap: 0.6rem;
+  }
+  .menu .links {
+    background: #100d37eb;
+    border-radius: 0.6rem;
   }
 }

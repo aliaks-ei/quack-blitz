@@ -24,6 +24,12 @@ test('flight school can be completed on each hull and the real loadout stays fre
     }
     assert.equal(m.lesson, 6)
     assert.equal(seen.size, 5)
+    assert.equal(m.pilot.charge,100)
+    m.activate()
+    assert.equal(m.lesson,7)
+    assert.ok(m.ring)
+    m.tick(idle())
+    assert.ok(m.shots.length)
     assert.equal(m.tier, 2)
     assert.equal(m.checkpoint.gun, 1)
     assert.equal(m.checkpoint.score, 0)

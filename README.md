@@ -30,7 +30,7 @@ Close calls help charge Blitz. Once it's full, press Space, click in the arena o
 
 Press P or Esc to pause and M to toggle sound. In Settings, you can adjust music and effects separately, switch to Retro mode or turn on reduced motion.
 
-Lose your last heart and your next run starts at wave 1. Need a break? Choose **Save & exit** from Pause to restart the current wave later. **Hangar → Galaxy → Practice** lets you fly an unlocked galaxy without touching your campaign or records.
+Lose your last heart in Campaign and retry the galaxy with your entry gear and at least three hearts. Older saves keep their original retry wave until you reach a new galaxy. Need a break? Choose **Save & exit** from Pause to restart the current wave later. **Hangar → Galaxy → Practice** lets you fly an unlocked galaxy without touching your campaign or records.
 
 ## Switching devices
 
@@ -40,12 +40,19 @@ Lose your last heart and your next run starts at wave 1. Need a break? Choose **
   <img src="docs/media/phone-flight.webp" alt="The ship dodging eggs in portrait mode" width="210">
 </p>
 
-Your browser saves your progress locally. The website and the downloaded game can have separate saves. Continue takes you back to the start of the wave. If you're switching devices or clearing your browser data, go to **Settings → Save data → Export save** first.
+Your browser saves your progress locally. The website and the downloaded game can have separate saves. Continue takes you back to the start of the wave. To start over, choose Hangar → Galaxy → New campaign and confirm. Your records and unlocks stay with you. If you're switching devices or clearing your browser data, go to **Settings → Save data → Export save** first.
 
 Choose **Import save** in the other browser and select the file. Check the wave and best score before you choose **Replace save**. This ends any paused run and overwrites your progress and settings in that browser.
 
 ## Daily challenge
 
-For a shorter game, open **Hangar → Daily**. Everyone gets the same ship and challenge for the day. You can retry it from the beginning without losing your campaign save.
+Choose **Daily · 6 waves** on Home for a short Comet run. The rule changes at midnight UTC. You might face double eggs, fly with permanent Ricochet or score only during Blitz. Share your result if you like. Daily and Arcade can show a faint ghost of your best matching local flight. Hide it in Pause or clear ghosts in Settings → Save data.
+
+## More ways to fly
+
+- **Flight School** lets you try a close dodge and unleash Blitz. Wait for the egg to clear your wings. A skim earns 125 points, charges up to 8 Blitz and keeps a live combo going.
+- **Campaign and Practice** can run at 85% or 70% speed. Slow down in Settings or Pause. Slower Campaigns still unlock ships and have a separate best. Resume gives you a short countdown.
+- **Hangar → Galaxy** offers Arcade for all 120 waves in one flight, boss practice after meeting a boss, and Boss Rush for the bosses you've reached. Open **Unranked experiments** there and try Golden Feathers or Boss Upgrades for an unranked experiment. These modes leave your Campaign save alone.
+- The web game can cache its core for offline play. For all music and guide videos offline, keep the downloadable file.
 
 [Development and testing](docs/development.md) · [MIT license](LICENSE)

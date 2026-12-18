@@ -243,6 +243,7 @@ test('round trip a checkpoint without adding profile fields or accepting corrupt
     value: { setItem: (k: string, v: string) => data.set(k, v), getItem: (k: string) => data.get(k) }
   })
   const p = createProfile()
+  p.anchor=fresh(p,49)
   p.checkpoint = { ...fresh(p, 58), gun: 12, score: 5115 }
   save('career', JSON.stringify(p))
   assert.deepEqual(readCareer(load('career')).profile.checkpoint, p.checkpoint)
@@ -535,6 +536,7 @@ test('swapping weapons preserves power, reload and the special through a wave ch
   m.age = m.level.duration
   step(m, 1)
   const profile = createProfile()
+  profile.anchor=fresh(profile)
   profile.checkpoint = m.checkpoint
   const saved = readCareer(JSON.stringify(profile)).profile.checkpoint
   assert.ok(saved)

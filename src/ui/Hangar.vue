@@ -1,19 +1,25 @@
 <script setup lang="ts">
+import { available } from '../weekly'
 import { nextTick, ref } from 'vue'
-import { galaxies, ships, skins, trails, utcDay, clockText } from '../engine/content'
+import { dailyRule, galaxies, ships, skins, trails, clockText } from '../engine/content'
 import { awards, type Profile } from '../engine/profile'
 import Preview from './Preview.vue'
 import { shipImage } from '../graphics/masters'
 import Icon from './Icon.vue'
-const props = defineProps<{ profile: Profile; reduced: boolean }>()
+const props = defineProps<{ profile: Profile; reduced: boolean; today: number }>()
 const emit = defineEmits<{
+  mode: [mode: import('../engine/content').Mode, galaxy?: number]
+  weekly: []
+  restart: []
   close: []
   launch: [galaxy: number, daily: boolean]
   customize: [key: 'ship' | 'skin' | 'trail', index: number]
 }>()
+const rushCount = () => galaxies.filter((_, i) => props.profile.encountered & (1 << i)).length
 const tabs = ['Ships', 'Galaxy', 'Daily', 'Records']
 const tab = ref(0)
 const preview = ref(false)
+const experiments = ref(false)
 function openPreview() {
   preview.value = true
   nextTick(() => document.querySelector<HTMLButtonElement>('.chooser button')?.focus({ preventScroll: true }))
@@ -29,7 +35,7 @@ function close() {
 }
 const selected = ref(props.profile.unlocked)
 const skinNames = ['Coral red', 'Cyan', 'Gold', 'Lavender']
-const trailNames = ['Cyan', 'Pink', 'Orange', 'Lime']
+const trailNames = ['Cyan', 'Pink', 'Orange', 'Lime', 'Crown']
 function change(i: number) {
   preview.value = false
   tab.value = i
@@ -105,6 +111,7 @@ function cancelConfirmation(event: KeyboardEvent) {
               :key="c"
               class="swatch"
               :style="{ '--swatch': c }"
+              :disabled="i === 4 && profile.highest < 12"
               :aria-label="trailNames[i] + ' engine trail'"
               :aria-pressed="i === profile.trail"
               @click="emit('customize', 'trail', i)"
@@ -131,20 +138,45 @@ function cancelConfirmation(event: KeyboardEvent) {
         </div>
         <div>
           <h3>{{ galaxies[selected][0] }}</h3>
+          <button
+            v-if="profile.encountered & (1 << selected)"
+            class="back"
+            @click="emit('mode', 'boss', selected)"
+          >
+            Practice {{ galaxies[selected][2] }} · Pulse Lv 3
+          </button>
           <p>Practice only. Your campaign and records stay saved.</p>
           <p>Waves {{ selected * 12 + 1 }}–{{ selected * 12 + 12 }} · {{ galaxies[selected][2] }}</p>
         </div>
       </template>
+      <template v-if="tab === 1">
+        <button class="back" @click="emit('mode', 'arcade')">Arcade · Best {{ profile.arcadeBest }}</button>
+        <small>120 waves. One run. No checkpoints.</small>
+        <button v-if="profile.checkpoint" class="back" @click="emit('restart')">New campaign…</button>
+        <button class="back" v-if="profile.encountered" @click="emit('mode', 'rush')">
+          Boss Rush · {{ rushCount() }}/10 · Pulse Lv 3
+        </button>
+        <button class="back" :aria-expanded="experiments" @click="experiments = !experiments">
+          Unranked experiments {{ experiments ? '−' : '+' }}
+        </button>
+        <template v-if="experiments">
+          <button class="back" @click="emit('mode', 'upgrades')">Boss upgrades · Choose traits</button>
+          <button class="back" @click="emit('mode', 'feathers')">Golden feathers · Blitz fights back</button>
+        </template>
+      </template>
       <template v-if="tab === 2">
-        <h3 class="daily">{{ galaxies[utcDay() % galaxies.length][0] }}</h3>
+        <button class="back" v-if="available" @click="emit('weekly')">Weekly challenge</button>
+        <h3 class="daily">{{ galaxies[today % galaxies.length][0] }}</h3>
         <p>
-          Six waves in the Comet. Hunt couriers on waves 2 and 5. Same seed all day, refreshed at midnight
-          UTC.
+          {{ dailyRule(today) }} · Six waves in the Comet. Hunt couriers on waves 2 and 5. Same seed all day,
+          refreshed at midnight UTC.
         </p>
-        <b class="accent">Today’s best · {{ profile.dailyDate === utcDay() ? profile.dailyScore : 0 }}</b>
+        <b class="accent">Today’s best · {{ profile.dailyDate === today ? profile.dailyScore : 0 }}</b>
         <p>Your campaign stays saved.</p>
       </template>
       <template v-if="tab === 3">
+        <p>Slower Campaign best · {{ profile.assistedBest }}</p>
+        <p v-if="profile.legacyBest">Legacy best · {{ profile.legacyBest }}</p>
         <div class="records">
           <span>{{ profile.kills }} kills</span><span>{{ profile.near }} close calls</span>
           <span>{{ profile.perfect }} perfect waves</span><span>{{ clockText(profile.seconds) }} flown</span>

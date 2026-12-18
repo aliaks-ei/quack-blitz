@@ -234,7 +234,7 @@ test('Wisp reverses through eggs, Halo returns one, Volt earns its third spark',
   const v = arena(3)
   for (let i = 0; i < 3; i++) {
     v.eggs.push(egg(262, 254))
-    v.tick(idle())
+    for (let j = 0; j < 20; j++) v.tick(idle())
   }
   assert.equal(v.pilot.charge, 49)
   assert.equal(v.sparks, 0)
@@ -432,4 +432,31 @@ test('Afterburner scales steady speed exactly twice and stops at touch destinati
   assert.ok(Math.abs((normal.p.x - 240) * 2 - (fast.p.x - 240)) < 0.001)
   fast.tick({ ...idle(), target: { x: 345, y: 250 } })
   assert.equal(fast.p.x, 345)
+})
+
+test('skim reports actual gain and sustains only a live chain',()=>{
+ for(const charge of [0,97,100]){
+ const m=arena();m.pilot.charge=charge;m.skim(m.p)
+ assert.equal(m.chain,0)
+ assert.equal(m.points.at(-1)?.label,charge===100?'Close!':charge?'+3 Blitz':'+8 Blitz')
+ m.chain=.4;m.combo=5;m.blitz=1;m.skim(m.p)
+ assert.deepEqual([m.chain,m.combo,m.pilot.charge],[1.75,5,Math.min(100,charge+8)])
+ }
+})
+test('feathers cap ordinary eggs and hits',()=>{
+ const m=arena();m.feathers=true;m.pilot.charge=100
+ const duck=enemy(m,240,147,4)
+ for(let i=0;i<20;i++)m.eggs.push(egg(240,175))
+ m.activate();assert.equal(m.shots.length,12);assert.equal(m.pilot.score,1000)
+ for(let i=0;i<30;i++)for(const s of [...m.shots])if(!moveShot(m,s,STEP))m.shots.splice(m.shots.indexOf(s),1)
+ assert.equal(duck.hp,2);assert.equal(m.shots.length,0)
+})
+
+test('two skims pay separately, a simultaneous heart loss ends the chain',()=>{
+ const m=arena()
+ m.chain=1;m.combo=4;m.pilot.shield=false
+ m.eggs.push(egg(m.p.x-19,m.p.y-25,3000),egg(m.p.x+19,m.p.y-25,3000),egg(m.p.x,m.p.y-25,3000))
+ m.tick(idle())
+ assert.deepEqual([m.pilot.near,m.pilot.charge,m.pilot.score,m.chain,m.combo],[2,16,250,0,0])
+ assert.equal(m.points.filter(p=>p.label==='+16 Blitz').length,1)
 })

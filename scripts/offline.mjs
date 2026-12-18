@@ -1,10 +1,11 @@
+import {hosted} from './pwa.mjs'
 import { inlineShell } from './shell.mjs'
 import { copyFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 
 // The live site fetches one track at a time. The downloadable game works from file://.
 copyFileSync('docs/media/social-preview.png', 'dist/social-preview.png')
 let html = inlineShell('dist')
-writeFileSync('dist/index.html', html)
+hosted(html)
 const previews = readdirSync('dist/previews')
   .filter((p) => p.endsWith('.webm'))
   .sort()

@@ -33,10 +33,13 @@ async function run(browserType, phone) {
     const context = await browser.newContext({
       viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 },
       hasTouch: phone,
+      // The routed fixture has no HTTP server for worker requests. tests/pwa.mjs owns that check.
+      serviceWorkers: 'block',
       deviceScaleFactor: 1
     })
     await context.route(url + '/**', (route) => {
       const path = new URL(route.request().url()).pathname
+      if (/^\/(game\.webmanifest|icon-(192|512)\.png)$/.test(path)) return route.fulfill({ path: 'dist' + path })
       if (path.startsWith('/previews/'))
         return route.fulfill({
           path: 'dist' + path,
@@ -57,7 +60,7 @@ async function run(browserType, phone) {
       await page.screenshot({ path: out + '/' + name + '-' + label + '.png' })
     }
     const size = () => page.locator('canvas').evaluate((el) => el.width)
-    const career = () => page.evaluate(() => JSON.parse(localStorage.getItem('quackblitz.career.v3')))
+    const career = () => page.evaluate(() => JSON.parse(localStorage.getItem('quackblitz.career.v4')))
     const wait = (ms) => page.waitForTimeout(ms)
     async function gallery(offline = false) {
       const before = await career()
@@ -199,8 +202,16 @@ async function run(browserType, phone) {
     await click('Daily')
     await click('Back')
     await click('Play')
-    await page.getByText('Move under the duck.', {exact:false}).waitFor()
-    await click('Skip')
+    await page.getByText('Fly under the green ring.', {exact:false}).waitFor()
+    const held = phone ? await page.context().newCDPSession(page) : null
+    if(held)await held.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{id:7,x:190,y:680}]})
+    else await page.keyboard.down('KeyD')
+    await page.keyboard.press('Escape')
+    await page.locator('.hud').waitFor()
+    if(held){
+      await held.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{id:7,x:255,y:680}]})
+      await held.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    }else await page.keyboard.up('KeyD')
     const widths = await page.locator('.timer div').evaluate(
       (fill) =>
         new Promise((resolve) => {
@@ -263,6 +274,7 @@ async function run(browserType, phone) {
     assert.equal(after.settings.audio, false)
     assert.equal(after.settings.soundtrack, false)
     await click('Resume')
+    await page.locator('.hud').waitFor()
     await click('Activate Blitz')
     await wait(900)
     await snap('modern')
@@ -296,8 +308,9 @@ async function run(browserType, phone) {
       await page.addInitScript(() => {
         const wave = Number(new URL(location.href).searchParams.get('stage'))
         if (!wave) return
-        const key = 'quackblitz.career.v3'
+        const key = 'quackblitz.career.v4'
         const career = JSON.parse(localStorage.getItem(key))
+        career.anchor={...career.checkpoint,wave:1+12*Math.floor((wave-1)/12)}
         Object.assign(career.checkpoint, { wave, gun: 15, charge: 100 })
         career.settings.reduced = false
         localStorage.setItem(key, JSON.stringify(career))
@@ -368,6 +381,7 @@ async function run(browserType, phone) {
       await page.waitForFunction(() => window.loops[1]?.duration > 90)
       await click('Pause')
       await click('Resume')
+      await page.locator('.hud').waitFor()
       await page.waitForFunction(() => window.loops[2]?.offset > 0)
       assert.ok(await page.evaluate(()=>window.loops.every(loop=>loop.start>0 && loop.start<loop.end && loop.end<loop.duration)))
     }

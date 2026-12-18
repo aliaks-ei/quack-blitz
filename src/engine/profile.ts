@@ -1,10 +1,11 @@
 import { type Checkpoint, fresh, galaxies, guns, lastWave, ships, skins, trails, weapons } from './content'
 
 // Keep the original storage namespace so existing saves and open tabs stay in sync.
-export function load(key: string) {
+export function load(key: string, unavailable?: () => void) {
   try {
     return localStorage.getItem('quackblitz.' + key)
   } catch {
+    unavailable?.()
     return null
   }
 }
@@ -16,9 +17,25 @@ export function save(key: string, value: string) {
     return false
   }
 }
+function additions() {
+  return {
+    anchor: null as Checkpoint | null,
+    legacyAnchor: false,
+    legacyBest: 0,
+    arcadeBest: 0,
+    arcadeWave: 0,
+    arcadeMedals: 0,
+    encountered: 0,
+    assisted: false,
+    assistedBest: 0,
+    spent: false,
+    anchorSpent: false
+  }
+}
 export function createProfile() {
   return {
-    version: 3,
+    version: 4,
+    ...additions(),
     medals: 0,
     ship: 0,
     skin: 0,
@@ -43,6 +60,7 @@ export interface Settings {
   modern: boolean
   audio: boolean
   soundtrack: boolean
+  speed: number
   reduced: boolean
 }
 export interface SaveData {
@@ -75,7 +93,8 @@ const checkpointKeys = Object.keys(fresh(createProfile())) as (keyof Checkpoint)
 function validCheckpoint(c: unknown): c is Checkpoint {
   return (
     (exactKeys(c, checkpointKeys) ||
-      (exactKeys(c, [...checkpointKeys, 'reserve']) && c.weapon === 'Pulse' &&
+      (exactKeys(c, [...checkpointKeys, 'reserve']) &&
+        c.weapon === 'Pulse' &&
         weapons.some((w) => w !== 'Pulse' && w === c.reserve))) &&
     count(c.recovery, 2) &&
     count(c.couriers, 3) &&
@@ -101,7 +120,24 @@ function validCheckpoint(c: unknown): c is Checkpoint {
 function validProfile(p: unknown): p is Profile {
   return (
     exactKeys(p, profileKeys) &&
-    p.version === 3 &&
+    p.version === 4 &&
+    count(p.legacyBest) &&
+    count(p.arcadeBest) &&
+    count(p.arcadeWave, 120) &&
+    count(p.arcadeMedals, 7) &&
+    count(p.encountered, 1023) &&
+    count(p.assistedBest) &&
+    typeof p.assisted === 'boolean' &&
+    typeof p.spent === 'boolean' &&
+    typeof p.anchorSpent === 'boolean' &&
+    typeof p.legacyAnchor === 'boolean' &&
+    (p.checkpoint === null
+      ? p.anchor === null && !p.legacyAnchor
+      : validCheckpoint(p.checkpoint) &&
+        validCheckpoint(p.anchor) &&
+        p.anchor.wave <= p.checkpoint.wave &&
+        Math.floor((p.anchor.wave - 1) / 12) === Math.floor((p.checkpoint.wave - 1) / 12) &&
+        p.legacyAnchor === (p.anchor.wave % 12 !== 1)) &&
     count(p.medals, 7) &&
     loadout(p) &&
     count(p.unlocked, galaxies.length - 1) &&
@@ -109,6 +145,14 @@ function validProfile(p: unknown): p is Profile {
     ships[p.ship].unlock <= p.unlocked &&
     count(p.best) &&
     count(p.highest, lastWave) &&
+    (p.trail !== 4 || p.highest >= 12) &&
+    [p.checkpoint, p.anchor].every(
+      (c) =>
+        !c ||
+        (validCheckpoint(c) &&
+          ships[c.ship].unlock <= Number(p.unlocked) &&
+          (c.trail !== 4 || Number(p.highest) >= 12))
+    ) &&
     count(p.bosses) &&
     count(p.kills) &&
     count(p.near) &&
@@ -123,14 +167,16 @@ function validProfile(p: unknown): p is Profile {
 }
 function validSettings(s: unknown): s is Settings {
   return (
-    exactKeys(s, ['modern', 'audio', 'soundtrack', 'reduced']) &&
-    Object.values(s).every((value) => typeof value === 'boolean')
+    exactKeys(s, ['modern', 'audio', 'soundtrack', 'reduced', 'speed']) &&
+    [70, 85, 100].includes(Number(s.speed)) &&
+    typeof s.speed === 'number' &&
+    [s.audio, s.modern, s.soundtrack, s.reduced].every((v) => typeof v === 'boolean')
   )
 }
 
 // Keep the career fields at the top level. A single write commits an entire restore.
 // Enrich only absent fields in pre-mastery saves. Still validate every supplied value.
-function upgrade(p: unknown) {
+function upgradeV2(p: unknown) {
   if (!p || typeof p !== 'object' || !('version' in p) || p.version !== 2) return
   if (!Object.hasOwn(p, 'medals')) Object.assign(p, { medals: 0 })
   const c = 'checkpoint' in p ? p.checkpoint : null
@@ -155,14 +201,53 @@ function upgrade(p: unknown) {
   }
   Object.assign(p, { version: 3 })
 }
+function upgrade(p: unknown) {
+  upgradeV2(p)
+  if (!p || typeof p !== 'object' || !('version' in p) || p.version !== 3) return
+  const keys = profileKeys.filter((k) => !(k in additions()))
+  if (
+    !exactKeys(p, keys) ||
+    !count(p.best) ||
+    !count(p.highest, 120) ||
+    (p.checkpoint !== null && !validCheckpoint(p.checkpoint))
+  )
+    return
+  if (p.trail === 4 || (p.checkpoint && p.checkpoint.trail === 4)) return
+  const anchor = p.checkpoint && { ...p.checkpoint }
+  const next = {
+    ...p,
+    ...additions(),
+    version: 4,
+    anchor,
+    legacyAnchor: !!anchor && anchor.wave % 12 !== 1,
+    legacyBest: p.best,
+    best: 0,
+    encountered: (1 << Math.floor(p.highest / 12)) - 1
+  }
+  if (validProfile(next)) Object.assign(p, next)
+}
+function migrateSettings(settings: unknown) {
+  if (exactKeys(settings, ['modern', 'audio', 'soundtrack', 'reduced']))
+    Object.assign(settings, { speed: 100 })
+}
+export function validCareer(raw: string) {
+  try {
+    const { settings, ...p } = JSON.parse(raw)
+    if (p.version < 4) migrateSettings(settings)
+    upgrade(p)
+    return validProfile(p) && validSettings(settings)
+  } catch {
+    return false
+  }
+}
 export function readCareer(raw: string | null): SaveData {
   const profile = createProfile()
   const best = Number(load('best'))
   if (count(best)) profile.best = best
   try {
     const { settings, ...p } = JSON.parse(raw || '{}')
+    if (p.version < 4) migrateSettings(settings)
     upgrade(p)
-    if (!validCheckpoint(p.checkpoint)) p.checkpoint = null
     if (validProfile(p)) {
       if (validSettings(settings)) return { profile: p, settings }
       Object.assign(profile, p, { best: Math.max(profile.best, p.best) })
@@ -174,6 +259,7 @@ export function readCareer(raw: string | null): SaveData {
   return {
     profile,
     settings: {
+      speed: 100,
       modern: load('graphics') !== 'pixel',
       audio: load('muted') !== 'true',
       soundtrack: load('music') !== 'off',
@@ -187,9 +273,10 @@ export function readCareer(raw: string | null): SaveData {
 
 export const maxBackupBytes = 64 * 1024
 export function encodeBackup({ profile, settings }: SaveData) {
-  return JSON.stringify({ format: 'quackvasion', version: 1, profile, settings }, null, 2)
+  return JSON.stringify({ format: 'quackvasion', version: 2, profile, settings }, null, 2)
 }
 export function decodeBackup(text: string): SaveData {
+  if (new TextEncoder().encode(text).length > maxBackupBytes) throw Error('Save exceeds 64 KiB.')
   let data: unknown
   try {
     data = JSON.parse(text)
@@ -201,8 +288,18 @@ export function decodeBackup(text: string): SaveData {
     (data.format !== 'quackvasion' && data.format !== 'quack-blitz')
   )
     throw new Error('Choose a Quackvasion save file.')
-  if (data.version !== 1) throw new Error('This game cannot read that save version.')
-  upgrade(data.profile)
+  if (data.version !== 1 && data.version !== 2) throw new Error('This game cannot read that save version.')
+  if (data.version === 1) {
+    if (
+      !data.profile ||
+      typeof data.profile !== 'object' ||
+      !('version' in data.profile) ||
+      ![2, 3].includes(Number(data.profile.version))
+    )
+      throw Error('This save is damaged or incomplete.')
+    upgrade(data.profile)
+    migrateSettings(data.settings)
+  }
   if (!validProfile(data.profile) || !validSettings(data.settings))
     throw new Error('This save is damaged or incomplete. Try a different file.')
   return { profile: data.profile, settings: data.settings }
@@ -218,6 +315,35 @@ export function awards(p: Profile) {
     ['Courier ace', !!(p.medals & 1), 'Intercept three couriers in one galaxy'],
     ['On beat', !!(p.medals & 2), 'Beat Disco Duck without a hit'],
     ['Steady hand', !!(p.medals & 4), 'Clear a final boss phase without hits or Blitz'],
+    ['Crown trail', p.highest >= 12, 'Clear galaxy 1 in Campaign'],
+    ['Arcade ace', !!(p.arcadeMedals & 1), 'Clear galaxy 1 in Arcade'],
+    ['Arcade veteran', !!(p.arcadeMedals & 2), 'Reach galaxy 5 in Arcade'],
+    ['Arcade legend', !!(p.arcadeMedals & 4), 'Clear Arcade'],
     ['Star pilot', p.highest === lastWave, 'Clear all 120 waves']
   ] as const
+}
+
+export function saveCampaign(profile: Profile, m: import('./mission').Mission, won: boolean) {
+  if (m.mode !== 'campaign') return
+  const a = m.pilot
+  profile.assisted = m.assisted
+  if (m.assisted) profile.assistedBest = Math.max(profile.assistedBest, a.score)
+  else profile.best = Math.max(profile.best, a.score)
+  profile.highest = Math.max(profile.highest, a.wave - (won ? 0 : 1))
+  profile.unlocked = Math.max(profile.unlocked, m.level.galaxy)
+  if (won) {
+    profile.checkpoint = profile.anchor = null
+    profile.legacyAnchor = false
+  } else {
+    if (!profile.anchor || Math.floor((profile.anchor.wave - 1) / 12) !== m.level.galaxy) {
+      profile.anchor = { ...m.checkpoint }
+      profile.anchorSpent = m.entrySpent
+      profile.legacyAnchor = m.checkpoint.wave % 12 !== 1
+    }
+    const lost = !!m.defeatTime || !a.lives
+    profile.checkpoint = lost
+      ? { ...profile.anchor, lives: Math.max(3, profile.anchor.lives) }
+      : { ...m.checkpoint }
+    profile.spent = lost ? profile.anchorSpent : m.entrySpent
+  }
 }
