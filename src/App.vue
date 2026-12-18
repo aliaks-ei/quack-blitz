@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useGame } from './ui/useGame'
-import { hearts, badges } from './graphics/masters'
-import { dailyRule, ships, galaxies, colors, clockText, milestone, weapons } from './engine/content'
+import { hearts, badges, shipImage } from './graphics/masters'
+import { dailyRule, ships, galaxies, colors, clockText, milestone, weapons, perGalaxy } from './engine/content'
 import Guide from './ui/Guide.vue'
 import Hangar from './ui/Hangar.vue'
 import SavePanel from './ui/SavePanel.vue'
 import Icon from './ui/Icon.vue'
+import Segmented from './ui/Segmented.vue'
 
 const effects = [
   ['Shield', '◆'],
@@ -66,7 +67,78 @@ const {
   toggleMotion,
   toggleFull
 } = useGame(canvas)
-const expanded = ref(false)
+const speeds = [100, 85, 70].map((n) => [n, n + '%'] as const)
+const controls = [
+  ['auto', 'Auto'],
+  ['keyboard', 'Keyboard'],
+  ['mouse', 'Mouse']
+] as const
+const waveName = (wave: number) => galaxies[Math.floor((wave - 1) / perGalaxy)][0] + ' · Wave ' + wave
+// How far into the current galaxy the run got, counting the wave it ended on.
+const reached = computed(() => ((game.value?.pilot.wave ?? 1) - 1) % perGalaxy + 1)
+const retryLabel = computed(() => {
+  const m = game.value
+  if (!m) return ''
+  if (m.mode === 'weekly') return 'Weekly results'
+  if (m.mode === 'campaign')
+    return profile.legacyAnchor ? 'Retry wave ' + profile.anchor?.wave : 'Retry galaxy ' + (m.level.galaxy + 1)
+  return m.practice ? 'Practice again' : 'Retry ' + m.mode
+})
+const retryHint = computed(() =>
+  game.value?.mode === 'campaign' && profile.checkpoint ? 'Starts again at wave ' + profile.checkpoint.wave : ''
+)
+// Campaign and Arcade end on the last boss; every other win is a shorter clear.
+const finished = computed(() => ['campaign', 'arcade'].includes(game.value?.mode ?? ''))
+const victory = computed(() => {
+  const m = game.value!
+  const done = (n: number, color?: string) =>
+    Array.from({ length: n }, (_, i) => color ?? galaxies[i % galaxies.length][1])
+  if (finished.value)
+    return {
+      kicker: m.mode === 'arcade' ? 'Arcade complete' : 'Campaign complete',
+      title: 'Victory!',
+      detail: m.level.foe + ' defeated · ' + galaxies.length + ' galaxies freed',
+      dots: done(galaxies.length),
+      dotsLabel: 'All ' + galaxies.length + ' galaxies cleared',
+      action: 'Boss Rush',
+      hint: 'Every boss you met, back to back'
+    }
+  if (m.pilot.day)
+    return {
+      kicker: 'Daily challenge',
+      title: 'Daily clear!',
+      detail: m.rule,
+      dots: done(6, m.level.color),
+      dotsLabel: 'All 6 daily waves cleared',
+      action: 'Share',
+      hint: ''
+    }
+  if (m.mode === 'rush')
+    return {
+      kicker: 'Boss Rush',
+      title: 'Rush clear!',
+      detail: m.rush.length + ' bosses beaten',
+      dots: m.rush.map((wave) => galaxies[wave / perGalaxy - 1][1]),
+      dotsLabel: m.rush.length + ' bosses beaten',
+      action: 'Retry rush',
+      hint: ''
+    }
+  return {
+    kicker: m.practice ? 'Practice' : 'Weekly challenge',
+    title: m.practice ? 'Practice clear!' : 'Weekly clear!',
+    detail: m.level.foe + ' defeated',
+    dots: [],
+    dotsLabel: '',
+    action: m.practice ? 'Practice again' : 'Weekly results',
+    hint: ''
+  }
+})
+function victoryAction() {
+  const m = game.value!
+  if (finished.value) launch(undefined, 'rush')
+  else if (m.pilot.day) share()
+  else retry()
+}
 const activeEffects = computed(() => effects.filter(([name]) => game.value?.timers[name]))
 const status = computed(() => {
   const m = game.value
@@ -142,22 +214,39 @@ function cycleFocus(event: KeyboardEvent) {
       <small v-if="updateReady" role="status">Update ready. Close all game tabs to update.</small>
       <h1 class="sr">Quackvasion</h1>
       <nav class="menu" aria-label="Main menu">
-        <button class="primary" @click="launch(profile.checkpoint ?? undefined)">
-          <Icon name="play" />{{ profile.checkpoint ? 'Continue' : 'Play' }}
-        </button>
-        <small v-if="profile.checkpoint"
-          >Wave {{ profile.checkpoint.wave }} · Retry {{ profile.legacyAnchor ? 'legacy ' : '' }}wave
-          {{ profile.anchor?.wave }}</small
+        <button
+          class="primary"
+          :aria-label="profile.checkpoint ? 'Continue' : 'Play'"
+          :aria-describedby="profile.checkpoint ? 'checkpoint' : undefined"
+          @click="launch(profile.checkpoint ?? undefined)"
         >
-        <button class="daily-link" aria-label="Daily · 6 waves" @click="launch(undefined, 'daily')">
-          Daily · 6 waves
-          <small
-            >{{ dailyRule(today) }} · Best {{ profile.dailyDate === today ? profile.dailyScore : 0 }}</small
-          >
+          <Icon name="play" />
+          <span class="stack">
+            {{ profile.checkpoint ? 'Continue' : 'Play' }}
+            <small v-if="profile.checkpoint" id="checkpoint">{{ waveName(profile.checkpoint.wave) }}</small>
+          </span>
         </button>
-        <div class="links">
-          <button aria-label="How to play" @click="open('help')"><Icon name="pad" />How to play</button>
-          <button aria-label="Hangar" @click="open('hangar')"><Icon name="ship" />Hangar</button>
+        <div class="tiles">
+          <button
+            class="tile daily-link"
+            aria-label="Daily · 6 waves"
+            aria-describedby="daily-detail"
+            @click="launch(undefined, 'daily')"
+          >
+            <Icon name="calendar" />
+            <span class="stack">
+              Daily
+              <small id="daily-detail"
+                >{{ dailyRule(today)
+                }}<template v-if="profile.dailyDate === today">
+                  · Best {{ profile.dailyScore.toLocaleString() }}</template
+                ><span v-else class="sr"> · not played today</span></small
+              >
+            </span>
+            <i v-if="profile.dailyDate !== today" class="new" aria-hidden="true">New</i>
+          </button>
+          <button class="tile" aria-label="Hangar" @click="open('hangar')"><Icon name="ship" />Hangar</button>
+          <button class="tile" aria-label="How to play" @click="open('help')"><Icon name="pad" />How to play</button>
         </div>
       </nav>
       <div class="home-graphics" role="group" aria-label="Graphics">
@@ -351,7 +440,9 @@ function cycleFocus(event: KeyboardEvent) {
           >
         </button>
         <span v-else>{{ game.level.stage === 'Treasure' ? 'Catch stars' : 'Dodge rocks' }}</span>
-        <strong v-if="game.combo >= 2">{{ game.combo }}× combo</strong>
+        <strong class="combo" :class="{ idle: game.combo < 2 }" :aria-hidden="game.combo < 2"
+          ><b>{{ Math.max(2, game.combo) }}×</b> <span>combo</span></strong
+        >
         <button
           v-if="game.canFire && game.alternate"
           class="swap weapon-level"
@@ -367,8 +458,10 @@ function cycleFocus(event: KeyboardEvent) {
         >
           <img :src="badges[weapons.indexOf(game.pilot.weapon)]" class="badge" alt="" />
           <span :style="{ color: colors[game.pilot.weapon] }"
-            >{{ game.pilot.weapon }} · Lv {{ game.tier }}
-            <small>{{ touch ? 'Tap' : 'Q' }} ⇄ {{ game.alternate }}</small>
+            ><span class="weapon-name">{{ game.pilot.weapon }} · </span>Lv {{ game.tier }}
+            <small
+              >{{ touch ? 'Tap' : 'Q' }} ⇄<span class="weapon-name"> {{ game.alternate }}</span></small
+            >
           </span>
         </button>
         <span
@@ -377,7 +470,7 @@ function cycleFocus(event: KeyboardEvent) {
           :class="{ upgraded: game.upgradeTime > 0.22 }"
           :style="{ color: colors[game.pilot.weapon] }"
           ><img :src="badges[weapons.indexOf(game.pilot.weapon)]" class="badge" alt="" />
-          {{ game.pilot.weapon }} · Lv {{ game.tier }}</span
+          <span><span class="weapon-name">{{ game.pilot.weapon }} · </span>Lv {{ game.tier }}</span></span
         >
       </footer>
       <div
@@ -462,19 +555,7 @@ function cycleFocus(event: KeyboardEvent) {
             <button class="row guide-link" aria-label="How to play" @click="open('help')">
               How to play ›
             </button>
-            <h3 class="graphics-speed">
-              Graphics
-              <label
-                >Speed
-                <select
-                  aria-label="Campaign and Practice speed"
-                  :value="settings.speed"
-                  @change="speed(Number(($event.target as HTMLSelectElement).value))"
-                >
-                  <option v-for="n in [100, 85, 70]" :key="n" :value="n">{{ n }}%</option>
-                </select>
-              </label>
-            </h3>
+            <h3 class="section">Graphics</h3>
             <div class="options">
               <button
                 v-for="(name, i) in ['Modern', 'Retro']"
@@ -486,6 +567,13 @@ function cycleFocus(event: KeyboardEvent) {
                 <img :src="previews[i]" :class="{ crisp: i === 1 }" alt="" />{{ name }}
               </button>
             </div>
+            <Segmented
+              label="Game speed"
+              hint="Campaign and Practice only"
+              :options="speeds"
+              :value="settings.speed"
+              @pick="speed"
+            />
             <button class="row switch" role="switch" :aria-checked="audio" @click="toggleAudio">
               Sound<i />
             </button>
@@ -572,22 +660,61 @@ function cycleFocus(event: KeyboardEvent) {
             </button>
           </div>
         </template>
-        <template v-else-if="game">
-          <h2 id="dialog-title">
-            {{
-              screen === 'pause'
-                ? 'Paused'
-                : screen === 'dead'
-                  ? 'Game over'
-                  : game.practice
-                    ? 'Practice clear!'
-                    : game.mode === 'rush'
-                      ? 'Rush clear!'
-                      : game.pilot.day
-                        ? 'Daily clear!'
-                        : 'Galaxy ace!'
-            }}
-          </h2>
+        <template v-else-if="game && screen === 'pause'">
+          <h2 id="dialog-title">Paused</h2>
+          <div class="panel-body">
+            <small v-if="game.mode === 'weekly'">{{ weekly.status }}</small>
+            <small v-if="game.mode === 'rush'">Boss Rush · {{ game.beaten }}/{{ game.rush.length }} beaten</small>
+            <small v-if="game.assisted">Assisted Campaign</small>
+            <small v-if="game.pilot.day">{{ game.rule }}</small>
+            <div class="pause-run">
+              <h3>{{ game.level.name }} · Wave {{ game.pilot.wave }}</h3>
+              <dl class="stats four">
+                <div>
+                  <dt>Score</dt>
+                  <dd>{{ game.pilot.score.toLocaleString() }}</dd>
+                </div>
+                <div>
+                  <dt>Kills</dt>
+                  <dd>{{ game.pilot.kills.toLocaleString() }}</dd>
+                </div>
+                <div>
+                  <dt>Perfect</dt>
+                  <dd>{{ game.pilot.perfect }}</dd>
+                </div>
+                <div>
+                  <dt>Time</dt>
+                  <dd>{{ clockText(game.pilot.time) }}</dd>
+                </div>
+              </dl>
+              <button class="primary compact" @click="resume">Resume</button>
+            </div>
+            <div class="pause-options">
+              <button v-if="game.trackGhost" class="back" @click="toggleGhost">
+                {{ game.hideGhost ? 'Show' : 'Hide' }} ghost
+              </button>
+              <Segmented
+                v-if="game.variableSpeed"
+                label="Game speed"
+                :options="speeds"
+                :value="settings.speed"
+                @pick="speed"
+              />
+              <Segmented label="Controls" :options="controls" :value="steering" @pick="steer" />
+              <div class="links">
+                <button aria-label="Settings" @click="open('settings')">
+                  <Icon name="settings" />Settings</button
+                ><button aria-label="How to play" @click="open('help')"><Icon name="pad" />How to play</button>
+              </div>
+            </div>
+          </div>
+          <div class="panel-actions">
+            <button class="back" @click="show('leave')">Main menu</button>
+          </div>
+        </template>
+        <template v-else-if="game && screen === 'dead'">
+          <img v-if="previews.length" class="mascot" :class="{ crisp: !modern }" :src="previews[modern ? 0 : 1]" alt="" />
+          <h2 id="dialog-title">Game over</h2>
           <div class="panel-body">
             <small v-if="game.mode === 'weekly'">{{ weekly.status }}</small>
             <button
@@ -597,85 +724,69 @@ function cycleFocus(event: KeyboardEvent) {
             >
               Retry submission
             </button>
-            <small v-if="game.mode === 'rush'"
-              >Boss Rush · {{ game.beaten }}/{{ game.rush.length }} beaten</small
-            >
+            <small v-if="game.mode === 'rush'">Boss Rush · {{ game.beaten }}/{{ game.rush.length }} beaten</small>
             <small v-if="game.assisted">Assisted Campaign</small>
             <small v-if="game.pilot.day">{{ game.rule }}</small>
+            <div class="result">
+            <p class="cause">{{ game.cause }}</p>
             <h3>{{ game.level.name }} · Wave {{ game.pilot.wave }}</h3>
-            <button
-              v-if="screen === 'pause'"
-              class="run-score"
-              :aria-expanded="expanded"
-              @click="expanded = !expanded"
-            >
-              {{ expanded ? '▾' : '▸' }} {{ game.pilot.score.toLocaleString() }} points
-            </button>
-            <div v-else class="total">{{ game.pilot.score.toLocaleString() }}</div>
-            <p v-if="screen === 'won'">{{ comparison }}</p>
-            <p v-if="screen !== 'pause' || expanded">
-              {{ game.pilot.kills }} kills · {{ game.pilot.perfect }} perfect ·
-              {{ clockText(game.pilot.time) }}
+            <div class="total">{{ game.pilot.score.toLocaleString() }}</div>
+            <p v-if="comparison" class="compare" :class="{ best: comparison.startsWith('New best') }">
+              {{ comparison }}
             </p>
-            <template v-if="screen === 'pause'">
-              <button class="primary compact" @click="resume">Resume</button>
-              <h3>Controls</h3>
-              <button v-if="game.trackGhost" class="back" @click="toggleGhost">
-                {{ game.hideGhost ? 'Show' : 'Hide' }} ghost
-              </button>
-              <label v-if="game.variableSpeed"
-                >Speed
-                <select
-                  :value="settings.speed"
-                  @change="speed(Number(($event.target as HTMLSelectElement).value))"
-                >
-                  <option v-for="n in [100, 85, 70]" :key="n" :value="n">{{ n }}%</option>
-                </select>
-              </label>
-              <div class="options" aria-label="Controls">
-                <button
-                  v-for="mode in ['auto', 'keyboard', 'mouse'] as const"
-                  :key="mode"
-                  :aria-pressed="steering === mode"
-                  @click="steer(mode)"
-                >
-                  {{ mode === 'auto' ? 'Auto' : mode === 'keyboard' ? 'Keyboard' : 'Mouse' }}
-                </button>
+            <dl class="stats">
+              <div>
+                <dt>Kills</dt>
+                <dd>{{ game.pilot.kills.toLocaleString() }}</dd>
               </div>
-              <div class="links">
-                <button aria-label="Settings" @click="open('settings')">
-                  <Icon name="settings" />Settings</button
-                ><button aria-label="How to play" @click="open('help')">How to play</button>
+              <div>
+                <dt>Perfect</dt>
+                <dd>{{ game.pilot.perfect }}</dd>
               </div>
-            </template>
-            <template v-if="screen === 'dead'">
-              <b>{{ game.cause }}</b>
-              <p v-if="comparison">{{ comparison }}</p>
-              <button id="retry" class="primary compact" @click="retry">
-                {{
-                  game.mode === 'weekly'
-                    ? 'Weekly results'
-                    : game.mode === 'campaign'
-                      ? profile.legacyAnchor
-                        ? 'Retry wave ' + profile.anchor?.wave
-                        : 'Retry galaxy ' + (game.level.galaxy + 1)
-                      : game.practice
-                        ? 'Practice again'
-                        : 'Retry ' + game.mode
-                }}
-              </button>
-              <small v-if="goal">{{ goal }}</small>
-              <button
-                v-if="!game.practice && !game.pilot.day && profile.encountered & (1 << game.level.galaxy)"
-                class="back"
-                @click="launch(undefined, 'boss', game.level.galaxy)"
+              <div>
+                <dt>Time</dt>
+                <dd>{{ clockText(game.pilot.time) }}</dd>
+              </div>
+            </dl>
+            </div>
+            <div class="next">
+            <div v-if="goal" class="goal">
+              <p>
+                <span>{{ goal }}</span
+                ><span class="goal-count">{{ reached }} / {{ perGalaxy }}</span>
+              </p>
+              <div
+                class="track"
+                role="img"
+                :aria-label="'Reached wave ' + reached + ' of ' + perGalaxy + ' in ' + game.level.name"
+                :style="{ '--tint': game.level.color }"
               >
-                Practice {{ game.level.foe }} · Pulse Lv 3
-              </button>
-            </template>
+                <i v-for="n in perGalaxy" :key="n" :class="{ reached: n <= reached, boss: n === perGalaxy }"></i>
+              </div>
+            </div>
+            <button
+              id="retry"
+              class="primary compact"
+              :aria-label="retryLabel"
+              :aria-describedby="retryHint ? 'retry-hint' : undefined"
+              @click="retry"
+            >
+              <Icon name="retry" />
+              <span class="stack"
+                >{{ retryLabel }}<small v-if="retryHint" id="retry-hint">{{ retryHint }}</small></span
+              >
+            </button>
+            <button
+              v-if="!game.practice && !game.pilot.day && profile.encountered & (1 << game.level.galaxy)"
+              class="back secondary"
+              @click="launch(undefined, 'boss', game.level.galaxy)"
+            >
+              Practice {{ game.level.foe }} · Pulse Lv 3
+            </button>
+            </div>
           </div>
           <div class="panel-actions">
-            <button v-if="game.pilot.day && screen !== 'pause'" class="back" @click="share">Share</button>
+            <button v-if="game.pilot.day" class="back" @click="share">Share</button>
             <textarea
               v-if="shareText"
               readonly
@@ -683,10 +794,86 @@ function cycleFocus(event: KeyboardEvent) {
               :value="shareText"
               aria-label="Copy result"
             ></textarea>
-            <button class="back" @click="screen === 'pause' ? show('leave') : home()">Main menu</button>
+            <button class="back" @click="home">Main menu</button>
+          </div>
+        </template>
+        <template v-else-if="game">
+          <img
+            v-if="finished"
+            class="mascot ship"
+            :src="shipImage(profile.ship, profile.skin, profile.trail)"
+            alt=""
+          />
+          <p class="kicker" :style="{ color: finished ? 'var(--mint)' : game.level.color }">{{ victory.kicker }}</p>
+          <h2 id="dialog-title">{{ victory.title }}</h2>
+          <div class="panel-body">
+            <small v-if="game.mode === 'weekly'">{{ weekly.status }}</small>
+            <button
+              class="back"
+              v-if="game.mode === 'weekly' && weekly.pending() && !weekly.busy"
+              @click="weekly.submit()"
+            >
+              Retry submission
+            </button>
+            <small v-if="game.assisted">Assisted Campaign</small>
+            <div class="result">
+            <p v-if="victory.detail" class="subtitle">{{ victory.detail }}</p>
+            <div v-if="victory.dots.length" class="dots" role="img" :aria-label="victory.dotsLabel">
+              <i v-for="(color, i) in victory.dots" :key="i" :style="{ background: color }"><Icon name="check" /></i>
+            </div>
+            <div class="total">{{ game.pilot.score.toLocaleString() }}</div>
+            <p v-if="comparison" class="compare" :class="{ best: comparison.startsWith('New best') }">
+              <Icon v-if="comparison.startsWith('New best')" name="trophy" />{{ comparison }}
+            </p>
+            <dl class="stats" :class="{ four: finished }">
+              <div v-if="finished">
+                <dt>Waves</dt>
+                <dd>{{ game.pilot.wave }}</dd>
+              </div>
+              <div>
+                <dt>Kills</dt>
+                <dd>{{ game.pilot.kills.toLocaleString() }}</dd>
+              </div>
+              <div>
+                <dt>Perfect</dt>
+                <dd>{{ game.pilot.perfect }}</dd>
+              </div>
+              <div>
+                <dt>Time</dt>
+                <dd>{{ clockText(game.pilot.time) }}</dd>
+              </div>
+            </dl>
+            </div>
+            <div class="next">
+            <button
+              class="primary compact"
+              :aria-label="victory.action"
+              :aria-describedby="victory.hint ? 'victory-hint' : undefined"
+              @click="victoryAction"
+            >
+              <Icon :name="game.pilot.day ? 'share' : 'play'" />
+              <span class="stack"
+                >{{ victory.action }}<small v-if="victory.hint" id="victory-hint">{{ victory.hint }}</small></span
+              >
+            </button>
+            <textarea
+              v-if="shareText"
+              readonly
+              @focus="($event.target as HTMLTextAreaElement).select()"
+              :value="shareText"
+              aria-label="Copy result"
+            ></textarea>
+            </div>
+          </div>
+          <div class="panel-actions">
+            <button v-if="finished" class="back secondary" @click="share">Share result</button>
+            <button class="back" @click="home">Main menu</button>
           </div>
         </template>
       </section>
+      <div v-if="screen === 'won' && finished" class="confetti" aria-hidden="true">
+        <i v-for="n in 8" :key="n"></i>
+      </div>
     </div>
     <div
       v-if="notice || (!storageOk && screen !== 'play' && screen !== 'saves')"

@@ -12,7 +12,11 @@ const paths = {
   ship: 'M12 2l4 9 6 6v4l-10-4-10 4v-4l6-6zM12 7v4',
   check: 'M4 13l5 5 11-12',
   close: 'M5 5l14 14M5 19 19 5',
-  bolt: 'M12 2h7l-6 8h7L6 22l4-9H4z'
+  bolt: 'M12 2h7l-6 8h7L6 22l4-9H4z',
+  calendar: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM3 10h18M8 3v4M16 3v4',
+  retry: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5',
+  share: 'M12 15V3M7 8l5-5 5 5M5 13v6q0 2 2 2h10q2 0 2-2v-6',
+  trophy: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3m10-4h3v1a3 3 0 0 1-3 3m-5 4v4m-4 2h8'
 }
 defineProps<{ name: keyof typeof paths }>()
 </script>

@@ -142,7 +142,7 @@ export async function checkBackups(page, click, btn, career, snap, phone, menuLo
     .locator('.wave strong')
     .filter({ hasText: /^Wave 38$/i })
     .waitFor()
-  assert.match(await page.locator('footer').innerText(), /Tesla · Lv 5/i)
+  assert.match(await page.locator('footer').textContent(), /Tesla · Lv 5/i)
   await click('Pause')
   await click('Settings')
   await click('Save data')

@@ -493,9 +493,9 @@ export function useGame(canvas: Ref<HTMLCanvasElement | null>) {
     const date = String(m.pilot.day)
     const text = [
       'Quackvasion',
-      'Daily ' + date.slice(0, 4) + '-' + date.slice(4, 6) + '-' + date.slice(6),
-      m.rule,
-      'Wave ' + m.pilot.wave + '/6',
+      ...(m.pilot.day
+        ? ['Daily ' + date.slice(0, 4) + '-' + date.slice(4, 6) + '-' + date.slice(6), m.rule, 'Wave ' + m.pilot.wave + '/6']
+        : [(m.mode === 'arcade' ? 'Arcade' : 'Campaign') + ' complete', 'Wave ' + m.pilot.wave]),
       m.pilot.score.toLocaleString(),
       'https://quackvasion.win/'
     ].join(' · ')

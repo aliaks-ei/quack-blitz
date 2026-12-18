@@ -51,8 +51,10 @@ async function run(browserType, phone) {
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
     page.on('pageerror', (e) => errors.push(String(e)))
+    // WebKit reports a music fetch cut short by a reload or navigation as an access-control error.
+    const aborted = /^Fetch API cannot load .*\/music\/.* due to access control checks\.$/
     page.on('console', (m) => {
-      if (m.type() === 'error') errors.push(m.text())
+      if (m.type() === 'error' && !(browserType === webkit && aborted.test(m.text()))) errors.push(m.text())
     })
     const btn = (name) => page.getByRole('button', { name, exact: true })
     const click = (name) => (phone ? btn(name).tap() : btn(name).click())
@@ -135,7 +137,6 @@ async function run(browserType, phone) {
       await click('Back')
       assert.deepEqual(await career(), before)
     }
-    // Navigation during the delayed menu fetch can surface as a WebKit access-control error.
     const menuLoaded = () => page.waitForEvent('requestfinished', {
       predicate: (request) => request.url().endsWith('/music/01-the-ducks-have-ufos.mp3')
     })
